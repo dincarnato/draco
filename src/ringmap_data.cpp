@@ -195,11 +195,10 @@ void RingmapData::filterBases() {
           return colIndex;
       }();
 
-      char base = static_cast<char>(
-          std::toupper(static_cast<int>(sequence[baseIndex])));
-      assert(not basesFiltered or args_->shape() or base == 'C' or base == 'A');
+      char const base = sequence[baseIndex];
+      assert(not basesFiltered or args_->shape() or isReactiveBase(base));
 
-      if (args_->shape() or base == 'C' or base == 'A') {
+      if (args_->shape() or isReactiveBase(base)) {
         auto takeCol = [&] {
           usedCols.emplace_back(colIndex);
           newOldColsToNew.emplace(baseIndex, new_n_cols);

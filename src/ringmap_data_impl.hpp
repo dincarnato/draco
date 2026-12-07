@@ -164,11 +164,9 @@ void RingmapData::filter_bases_on_replicates_inner(R &ringmap_data_range,
       std::views::filter([&](auto const &pair) {
         auto const original_base_index = std::get<0>(pair);
         auto const base_index = std::get<1>(pair);
-        auto const base = static_cast<char>(std::toupper(
-            static_cast<int>(first_ringmap_data.sequence[base_index])));
+        auto const base = first_ringmap_data.sequence[base_index];
 
-        return (first_ringmap_data.args_->shape() or base == 'C' or
-                base == 'A') and
+        return (first_ringmap_data.args_->shape() or isReactiveBase(base)) and
                base_filter(first_ringmap_data, original_base_index);
       }) |
       std::ranges::to<std::vector>();

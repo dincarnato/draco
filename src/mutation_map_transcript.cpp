@@ -36,7 +36,10 @@ MutationMapTranscript::MutationMapTranscript(
 
     auto baseIter = std::ranges::begin(sequence);
     for (unsigned baseIndex = 0; baseIndex < (nBases + 1) / 2; ++baseIndex) {
-      for (unsigned splitIndex = 0; splitIndex < 2; ++splitIndex, ++baseIter) {
+      // (an odd number of bases leaves the last half byte unused)
+      for (unsigned splitIndex = 0;
+           splitIndex < 2 and baseIter != std::ranges::end(sequence);
+           ++splitIndex, ++baseIter) {
         switch ((rawSequence[baseIndex] >> ((1 - splitIndex) * 4)) & 0x0f) {
         case 0:
           *baseIter = 'A';

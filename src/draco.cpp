@@ -554,7 +554,7 @@ void merge_windows_and_add_window_results(
     RingmapData const &ringmap_data, results::Transcript &transcript_result,
     unsigned window_size, std::size_t replicate_index, Args const &args) {
 
-  std::vector<std::optional<std::uint16_t>> previous_overlapping_region_ends;
+  std::vector<std::optional<std::uint32_t>> previous_overlapping_region_ends;
 
   auto min_windows_overlap = static_cast<std::uint32_t>(
       static_cast<double>(window_size) *
@@ -725,8 +725,7 @@ ptba_on_replicate(std::size_t replicate_index, RingmapData const &ringmap_data,
          ++window_index) {
       auto start_base = windows_info.get_start_base(window_index);
 
-      windows[window_index].start_base =
-          static_cast<unsigned short>(start_base);
+      windows[window_index].start_base = static_cast<std::uint32_t>(start_base);
     }
   } else {
     windows[0].start_base = 0;

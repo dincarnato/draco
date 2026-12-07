@@ -282,7 +282,7 @@ void test_update_iters_and_region_same_clusters() {
       }) |
       std::ranges::to<std::vector>();
 
-  std::vector<std::optional<std::uint16_t>> previous_region_ends(n_clusters);
+  std::vector<std::optional<std::uint32_t>> previous_region_ends(n_clusters);
   auto windows_iter = std::ranges::cbegin(windows);
   auto windows_reads_indices_iter = std::ranges::cbegin(windows_reads_indices);
 
@@ -337,7 +337,7 @@ void test_update_iters_and_region_separated_clusters() {
       }) |
       std::ranges::to<std::vector>();
 
-  std::vector<std::optional<std::uint16_t>> previous_region_ends(n_clusters +
+  std::vector<std::optional<std::uint32_t>> previous_region_ends(n_clusters +
                                                                  1);
   auto windows_iter = std::ranges::cbegin(windows);
   auto windows_reads_indices_iter = std::ranges::cbegin(windows_reads_indices);
@@ -436,7 +436,7 @@ void test_update_iters_and_region_overlapping_clusters() {
                std::ranges::to<std::vector>();
       }) |
       std::ranges::to<std::vector>();
-  std::vector<std::optional<std::uint16_t>> previous_region_ends(n_clusters +
+  std::vector<std::optional<std::uint32_t>> previous_region_ends(n_clusters +
                                                                  1);
   auto windows_iter = std::ranges::cbegin(windows);
   auto windows_reads_indices_iter = std::ranges::cbegin(windows_reads_indices);
@@ -527,7 +527,7 @@ void test_get_best_pre_collapsing_clusters_one_window() {
   constexpr std::size_t window_offset = 1;
 
   auto const make_window = [&](std::uint8_t n_clusters,
-                               unsigned short start_base) {
+                               std::uint32_t start_base) {
     return Window{
         .start_base = start_base,
         .weights = WeightedClusters(window_size, n_clusters),
@@ -833,7 +833,7 @@ void test_handle_transcripts_clusters_confidences() {
   std::mutex raw_n_clusters_stream_mutex;
 
   auto const make_window = [&](std::uint8_t n_clusters,
-                               unsigned short start_base) {
+                               std::uint32_t start_base) {
     return Window{
         .start_base = start_base,
         .weights = WeightedClusters(window_size, n_clusters),
@@ -873,7 +873,7 @@ void test_handle_transcripts_clusters_confidences() {
 
         auto windows = std::views::iota(0u, n_windows) |
                        std::views::transform([&](auto window_index) {
-                         auto start_base = static_cast<unsigned short>(
+                         auto start_base = static_cast<std::uint32_t>(
                              window_index * window_offset);
                          return make_window(1, start_base);
                        }) |
@@ -939,7 +939,7 @@ static void test_handle_overlapping_regions_should_break() {
   auto windows_reads_indices_iter =
       std::ranges::begin(windows_reads_indices_span);
 
-  std::optional<short unsigned> previous_overlapping_region_end;
+  std::optional<std::uint32_t> previous_overlapping_region_end;
   auto result = handle_overlapping_regions(
       previous_overlapping_region_end, windows_iter, std::ranges::cend(windows),
       windows_reads_indices_iter, 2, 5);
@@ -985,7 +985,7 @@ static void test_handle_overlapping_regions_advance_iters_and_region_end() {
   auto windows_reads_indices_iter =
       std::ranges::begin(windows_reads_indices_span);
 
-  std::vector<std::optional<short unsigned>> previous_overlapping_region_ends{
+  std::vector<std::optional<std::uint32_t>> previous_overlapping_region_ends{
       31, 27};
   auto result = handle_overlapping_regions(
       previous_overlapping_region_ends[1], windows_iter,
@@ -1374,11 +1374,11 @@ static void test_get_min_max_read_size_empty() {
   assert(max_read_size == 0);
 }
 
-static Window make_window(std::uint16_t start_base) {
+static Window make_window(std::uint32_t start_base) {
   return Window{.start_base = start_base, .weights = {}, .coverages = {}};
 }
 
-static PtbaOnReplicate make_replicate(std::uint16_t start_base,
+static PtbaOnReplicate make_replicate(std::uint32_t start_base,
                                       unsigned window_size) {
   return PtbaOnReplicate{
       .pre_collapsing_clusters = {},
@@ -1388,7 +1388,7 @@ static PtbaOnReplicate make_replicate(std::uint16_t start_base,
   };
 }
 
-static PtbaOnReplicate make_replicate(std::vector<std::uint16_t> start_bases,
+static PtbaOnReplicate make_replicate(std::vector<std::uint32_t> start_bases,
                                       unsigned window_size) {
 
   return PtbaOnReplicate{

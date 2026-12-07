@@ -25,10 +25,10 @@ struct Window {
   Window() = default;
   Window(windows_merger::WindowsMergerWindow const &wmw,
          std::vector<unsigned> const &coverages) noexcept(false);
-  Window(unsigned short begin_index, WeightedClusters const &weighted_clusters,
+  Window(std::uint32_t begin_index, WeightedClusters const &weighted_clusters,
          std::vector<unsigned> const &coverages) noexcept(false);
 
-  unsigned short begin_index, end_index;
+  std::uint32_t begin_index, end_index;
   WeightedClusters weighted_clusters;
   clusters_fraction_type fractions;
   std::optional<clusters_pattern_type> patterns;
@@ -63,15 +63,15 @@ inline Window::Window(windows_merger::WindowsMergerWindow const &wmw,
   }
 }
 
-inline Window::Window(unsigned short begin_index,
+inline Window::Window(std::uint32_t begin_index,
                       WeightedClusters const &weighted_clusters,
                       std::vector<unsigned> const &coverages) noexcept(false)
     : begin_index(begin_index),
-      end_index(begin_index + static_cast<unsigned short>(coverages.size())),
+      end_index(begin_index + static_cast<std::uint32_t>(coverages.size())),
       weighted_clusters(weighted_clusters), coverages(coverages) {
-  if (begin_index + coverages.size() >
-      std::numeric_limits<unsigned short>::max()) {
-    bail("end_index cannot be represented with an unsigned short");
+  if (static_cast<std::uint64_t>(begin_index) + coverages.size() >
+      std::numeric_limits<std::uint32_t>::max()) {
+    bail("end_index cannot be represented with 32 bits");
   }
   auto const weighted_clusters_size = weighted_clusters.getElementsSize();
   if (weighted_clusters_size != 0 and

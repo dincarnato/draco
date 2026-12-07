@@ -29,7 +29,7 @@
 #include <vector>
 
 struct Window {
-  unsigned short start_base;
+  std::uint32_t start_base;
   WeightedClusters weights;
   std::vector<unsigned> coverages;
 };
@@ -130,7 +130,7 @@ template <typename WRII, typename R>
 void update_iters_and_region(
     typename std::vector<Window>::const_iterator &window_iter,
     WRII &window_reads_indices_iter, R windows_and_reads_indices_range,
-    std::vector<std::optional<std::uint16_t>> &previous_overlapping_region_ends,
+    std::vector<std::optional<std::uint32_t>> &previous_overlapping_region_ends,
     unsigned min_windows_overlap) {
   auto const n_clusters = window_iter->weights.getClustersSize();
   auto const window_size = window_iter->weights.getElementsSize();
@@ -172,7 +172,7 @@ void update_iters_and_region(
   // where this one ends.
   if (n_clusters > 0 and first_different_clusters_size_iter !=
                              std::end(windows_and_reads_indices_range)) {
-    std::optional<std::uint16_t> last_merged_start_base;
+    std::optional<std::uint32_t> last_merged_start_base;
     for (auto const &tuple : windows_and_reads_indices_range) {
       auto const &window = std::get<1>(tuple);
       if (window.weights.getClustersSize() == n_clusters) {
@@ -1072,7 +1072,7 @@ enum class HandleOverlappingRegionsResult {
 /// Returns Continue when the iterators were advanced, Break when the window
 /// at `windows_iter` starts a new region.
 inline HandleOverlappingRegionsResult handle_overlapping_regions(
-    std::optional<unsigned short> &last_merged_start_base,
+    std::optional<std::uint32_t> &last_merged_start_base,
     std::vector<Window>::const_iterator &windows_iter,
     std::vector<Window>::const_iterator const &windows_iter_end,
     std::span<std::vector<unsigned>>::iterator &windows_reads_indices_iter,

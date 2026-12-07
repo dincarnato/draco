@@ -49,13 +49,13 @@ MutationMapTranscriptWriter::MutationMapTranscriptWriter(
     BinaryStream<std::ofstream> &stream)
     : stream(&stream), reads(0) {
   auto id_size = static_cast<std::uint16_t>(id.length() + 1);
-  auto sequence_size = static_cast<std::uint16_t>(sequence.length());
+  auto sequence_size = static_cast<std::uint32_t>(sequence.length());
 
   stream << id_size;
   stream.inner() << id << '\0';
-  stream << static_cast<std::uint32_t>(sequence_size);
+  stream << sequence_size;
 
-  for (std::uint16_t index = 0; index < sequence_size; index += 2) {
+  for (std::uint32_t index = 0; index < sequence_size; index += 2) {
     auto encoded_base =
         static_cast<std::uint8_t>(get_base_repr(sequence[index]) << 4);
     if (index + 1 < sequence_size) {

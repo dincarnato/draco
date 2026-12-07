@@ -73,7 +73,9 @@ template <typename> struct WindowsMergerWindowBaseAccessor;
 
 struct WindowsMergerTraits {
   using clusters_size_type = std::uint8_t;
-  using bases_size_type = std::uint16_t;
+  // Positions along the transcript: 32 bits (with 16, the transcripts longer
+  // than 65,535 nt had the coordinates of their windows wrapped around)
+  using bases_size_type = std::uint32_t;
   using windows_size_type = std::size_t;
   using weight_type = TinyFraction;
   using coverage_type = unsigned;

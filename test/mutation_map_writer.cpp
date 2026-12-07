@@ -7,6 +7,27 @@
 #include <filesystem>
 #include <fstream>
 #include <ranges>
+#include <string>
+
+// A transcript with an odd number of bases (two bases per byte in the file):
+// the decoding wrote the unused last half byte one character past the end
+// of the sequence, over its terminating null.
+static void test_odd_number_of_bases(std::filesystem::path const &path) {
+  std::string const sequence = "ACGTNACGTNA";
+  {
+    MutationMapWriter output_mm(path);
+    auto output_transcript = output_mm.transcript("odd", sequence);
+  }
+  MutationMap mutation_map(path.string());
+  unsigned transcripts = 0;
+  for (auto &&transcript : mutation_map) {
+    ++transcripts;
+    assert(transcript.getSequence() == sequence);
+    assert(std::string(transcript.getSequence().c_str()) == sequence);
+  }
+  assert(transcripts == 1);
+  std::filesystem::remove(path);
+}
 
 int main(int argc, const char *argv[]) {
   assert(argc == 2);
@@ -33,4 +54,6 @@ int main(int argc, const char *argv[]) {
   assert(
       std::ranges::equal(std::views::istream<std::uint8_t>(filename_stream),
                          std::views::istream<std::uint8_t>(output_mm_stream)));
+
+  test_odd_number_of_bases(std::filesystem::path(std::tmpnam(nullptr)));
 }

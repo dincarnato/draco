@@ -20,22 +20,26 @@ namespace fs = std::experimental::filesystem;
 namespace results {
 
 Analysis::Analysis(Args const &args)
-    : args(&args), jsonStream(fs::path(args.output_filename())),
-      streamer([this] { streamerLoop(); }) {
+    : args(&args), jsonStream(fs::path(args.output_filename())) {
+  // The thread that writes the transcripts is started only when the file is
+  // open: an exception that leaves the constructor while the thread runs
+  // ends the program without a message.
   if (jsonStream.fail())
     throw std::ofstream::failure("output json file cannot be opened");
+  streamer = std::thread([this] { streamerLoop(); });
 }
 
 Analysis::~Analysis() noexcept {
-  queueMutex.lock();
-  stop = true;
+  {
+    std::lock_guard lock(queueMutex);
+    stop = true;
+  }
+  queueCv.notify_one();
   if (streamer.joinable()) {
-    queueCv.notify_one();
-    queueMutex.unlock();
     streamer.join();
   }
 
-  if (jsonStream) {
+  if (jsonStream.is_open()) {
     if (not started)
       initStream();
 
@@ -67,26 +71,20 @@ std::queue<Transcript> const &Analysis::transcripts() const noexcept {
 }
 
 void Analysis::streamerLoop() noexcept {
-  while (not stop.load(std::memory_order_acquire)) {
-    auto transcript = [&] {
+  for (;;) {
+    std::optional<Transcript> transcript;
+    {
       std::unique_lock lock(queueMutex);
-      if (transcripts_.empty())
-        queueCv.wait(lock);
-
-      if (transcripts_.empty())
-        return std::optional<Transcript>{};
-
-      std::optional<Transcript> transcript = std::move(transcripts_.front());
-      transcripts_.pop();
-
-      return transcript;
-    }();
-
-    if (not transcript) {
-      if (stop.load(std::memory_order_acquire))
+      queueCv.wait(lock, [&] {
+        return stop.load(std::memory_order_acquire) or not transcripts_.empty();
+      });
+      // the end of the analysis is honoured only once the queue is empty:
+      // the transcripts still queued at that moment are written too
+      if (transcripts_.empty()) {
         return;
-
-      continue;
+      }
+      transcript = std::move(transcripts_.front());
+      transcripts_.pop();
     }
 
     if (not started)

@@ -1,5 +1,12 @@
 #include "ringmap_data.hpp"
 #include "ringmap_matrix.hpp"
+#include "mutation_map_transcript_read.hpp"
+#include "test/args.hpp"
+#include <cassert>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <unistd.h>
 #include <algorithm>
 #include <iterator>
 #include <ranges>
@@ -245,7 +252,75 @@ void test_filter_bases_on_replicates_and_reads() {
   RingmapData::filter_bases_on_replicates(ringmaps_data);
 }
 
+// Without --shape only the mutations on A/C bases are loaded; with it every
+// mutation is kept. The coverage counts the whole read either way.
+void test_load_keeps_only_reactive_bases() {
+  std::string_view const sequence = "ACGTACGTAC"; // A/C at 0,1,4,5,8,9
+  std::vector<MutationMapTranscriptRead> const reads{
+      {.begin = 0, .end = 10, .indices = {0, 2, 3, 5, 7}},
+      {.begin = 2, .end = 10, .indices = {2, 6}},
+      {.begin = 0, .end = 8, .indices = {1, 4}},
+  };
+  {
+    test::Args args;
+    RingmapData ringmap_data(sequence, static_cast<unsigned>(reads.size()),
+                             std::begin(reads), std::end(reads), args);
+    auto const &data = ringmap_data.data();
+    assert(data.rows_size() == 3);
+    assert(std::ranges::equal(data.row(0).modifiedIndices(),
+                              std::vector<unsigned>{0, 5}));
+    assert(data.row(1).modifiedIndices().empty());
+    assert(std::ranges::equal(data.row(2).modifiedIndices(),
+                              std::vector<unsigned>{1, 4}));
+    assert((ringmap_data.getBaseCoverages() ==
+            std::vector<unsigned>{2, 2, 3, 3, 3, 3, 3, 3, 2, 2}));
+  }
+  {
+    test::Args args;
+    args.shape() = true;
+    RingmapData ringmap_data(sequence, static_cast<unsigned>(reads.size()),
+                             std::begin(reads), std::end(reads), args);
+    auto const &data = ringmap_data.data();
+    assert(std::ranges::equal(data.row(0).modifiedIndices(),
+                              std::vector<unsigned>{0, 2, 3, 5, 7}));
+    assert(std::ranges::equal(data.row(1).modifiedIndices(),
+                              std::vector<unsigned>{2, 6}));
+  }
+  // lower-case bases are the same bases
+  {
+    std::string_view const lower = "acgtacgtac";
+    test::Args args;
+    RingmapData ringmap_data(lower, static_cast<unsigned>(reads.size()),
+                             std::begin(reads), std::end(reads), args);
+    assert(std::ranges::equal(ringmap_data.data().row(0).modifiedIndices(),
+                              std::vector<unsigned>{0, 5}));
+  }
+  // the legacy text loader applies the same rule
+  {
+    auto const path = std::filesystem::temp_directory_path() /
+                      ("draco_test_ringmap_" + std::to_string(::getpid()) +
+                       ".txt");
+    {
+      std::ofstream file(path);
+      file << "1\t10\t1111111111\n";
+    }
+    for (bool const shape : {false, true}) {
+      test::Args args;
+      args.shape() = shape;
+      RingmapData ringmap_data(path.string(), sequence, args);
+      auto const &data = ringmap_data.data();
+      assert(data.rows_size() == 1);
+      assert(std::ranges::equal(
+          data.row(0).modifiedIndices(),
+          shape ? std::vector<unsigned>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}
+                : std::vector<unsigned>{0, 1, 4, 5, 8, 9}));
+    }
+    std::filesystem::remove(path);
+  }
+}
+
 int main() {
+  test_load_keeps_only_reactive_bases();
   test_filter_bases_on_replicates_same_data();
   test_filter_bases_on_replicates_same_data_refilter();
   test_filter_bases_on_replicates_different_data();

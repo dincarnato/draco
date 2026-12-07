@@ -31,7 +31,9 @@ void MutationMap::checkEofMarker() noexcept(false) {
     value = static_cast<std::uint8_t>(stream_char);
   }
   if (marker != eofMarker)
-    bail("end-of-file magic marker not found");
+    bail("'{}' is not a valid MM file: the end-of-file marker was not found "
+         "(the file is truncated, or it is not an MM file)",
+         filename);
 }
 
 unsigned MutationMap::loadOtherTranscripts(unsigned n) noexcept(false) {

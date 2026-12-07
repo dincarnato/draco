@@ -872,6 +872,10 @@ void RingmapData::enqueueRingmapsFromMutationMap(
         whitelisted_genes_and_forced_lengths;
     {
       std::ifstream whitelist_stream(whitelist_filename);
+      if (not whitelist_stream.is_open()) {
+        bail("the whitelist file '{}' (--whitelist) cannot be read",
+             whitelist_filename);
+      }
       std::uint64_t line_number = 1;
       for (std::string line; std::getline(whitelist_stream, line);
            line.clear(), ++line_number) {

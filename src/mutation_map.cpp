@@ -22,7 +22,7 @@ void MutationMap::checkEofMarker() noexcept(false) {
                    std::ios::end);
   streamEndPos = fileStream.tellg();
 
-  std::decay_t<decltype(eofMarker)> marker;
+  std::decay_t<decltype(eofMarker)> marker{};
   for (auto &value : marker) {
     int stream_char = fileStream.get();
     if (stream_char < 0)

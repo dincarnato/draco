@@ -18,6 +18,8 @@ MutationMap::MutationMap(std::string_view filename) : filename(filename) {
 
 void MutationMap::checkEofMarker() noexcept(false) {
   std::ifstream fileStream(filename, std::ios::binary bitor std::ios::in);
+  if (not fileStream.is_open())
+    bail("the MM file '{}' cannot be opened", filename);
   fileStream.seekg(-static_cast<std::ptrdiff_t>(eofMarker.size()),
                    std::ios::end);
   streamEndPos = fileStream.tellg();

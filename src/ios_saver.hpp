@@ -7,6 +7,8 @@
 struct IosSaver {
   IosSaver(std::ios_base &stream) noexcept
       : stream(&stream), flags(stream.flags()) {}
+  IosSaver(IosSaver const &) = delete;
+  IosSaver &operator=(IosSaver const &) = delete;
 
   ~IosSaver() noexcept { stream->setf(flags); }
 

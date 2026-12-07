@@ -80,7 +80,8 @@ const std::string &MutationMap::getFilename() const noexcept {
 
 void MutationMap::loadIndexFile() noexcept(false) {
   std::string_view filename(this->filename);
-  if (filename.substr(std::size(filename) - 3) != ".mm")
+  // (a name shorter than the extension has no index either)
+  if (not filename.ends_with(".mm"))
     return;
 
   std::string indexFilename = [&] {

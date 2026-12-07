@@ -9,6 +9,7 @@ add_executable(
     draco
     main.cpp
     draco.cpp
+    input_files.cpp
     ringmap_data.cpp
     ringmap_matrix.cpp
     mutation_map.cpp

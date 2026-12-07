@@ -101,6 +101,13 @@ static constexpr auto opts = args::Opts(
             .parameter_name("ignoreFirstEigengap")
             .description("The first eigengap is ignored")
             .DEFAULT_VALUE(false),
+        ARG(bool, eval_first_eigengap)
+            .parameter_name("evalFirstEigengap")
+            .description("The first eigengap is tested against its null "
+                         "model like the others. By default it is not: it "
+                         "is taken as significant (one conformation) and "
+                         "the search starts from the second eigengap")
+            .DEFAULT_VALUE(false),
         ARG(double, min_eigengap_threshold)
             .parameter_name("eigengapCumRelThresh")
             .description("Minimum relative difference between the eigengap and "

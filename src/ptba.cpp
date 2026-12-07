@@ -10,6 +10,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iterator>
+#include <numeric>
 #include <optional>
 #include <ranges>
 #include <tuple>
@@ -192,8 +193,11 @@ auto Ptba::run() const noexcept(false) -> PtbaResult {
   std::vector<std::uint8_t> null_dist_is_valid(dataEigenGaps.size(), 0);
 
   log_data::Permuting permutation_log;
+  // Unless --evalFirstEigengap, the first eigengap is taken as valid without
+  // being tested (the window has at least one conformation) and the search
+  // starts from the second one.
   auto &&[eigenGapIndex, valid_eigengap_index] = ([&] {
-    if (args->ignore_first_eigengap()) {
+    if (not args->eval_first_eigengap()) {
       return std::make_tuple(1u, std::optional<unsigned>(0u));
     } else {
       return std::make_tuple(0u, std::optional<unsigned>());
@@ -427,6 +431,29 @@ auto Ptba::run() const noexcept(false) -> PtbaResult {
          eigenGapIndex > valid_eigengap_index.value() +
                              args->extended_search_eigengaps() + 1)) {
 
+      // With --evalFirstEigengap the search can reach the last useful
+      // eigengap without any valid one (an "alternative" result on the first
+      // eigengap moves the index on): no conformation, as when no eigengap
+      // is significant.
+      if (not valid_eigengap_index.has_value()) {
+        logger::on_debug_level([&]() {
+          permutation_log.data.push_back(
+              log_data::permuting::NotSignificantEigengap{
+                  .permutation = permutation,
+                  .valid_eigengap_index = valid_eigengap_index,
+                  .current_eigengap_index = eigenGapIndex,
+              });
+        });
+        return {0,
+                std::move(dataEigenVecs),
+                std::move(dataEigenGaps),
+                std::move(perturbed_eigengaps),
+                std::vector<unsigned>(),
+                std::move(filteredToUnfilteredBases),
+                std::move(adjacency),
+                std::move(permutation_log)};
+      }
+
       logger::on_debug_level([&]() {
         auto solution = ([&]() {
           if (eigenGapIndex == useful_eigengaps) {
@@ -484,34 +511,22 @@ auto Ptba::run() const noexcept(false) -> PtbaResult {
             std::move(permutation_log)};
   }
 
-  constexpr std::string_view eigenVecsFilename = "/tmp/eigenvecs_thrown.txt";
-  constexpr std::string_view eigenGapsFilename = "/tmp/eigengaps_thrown.txt";
-  constexpr std::string_view perturbedEigenGapsFilename =
-      "/tmp/perturbed_eigengaps_thrown.txt";
-  try {
-    dumpEigenVecs(dataEigenVecs, eigenVecsFilename);
-  } catch (const std::exception &exception) {
-    logger::warn("Eigenvecs data cannot be written: {}", exception.what());
-  }
-
-  try {
-    dumpEigenGaps(dataEigenGaps, eigenGapsFilename);
-  } catch (const std::exception &exception) {
-    logger::warn("Eigengaps data cannot be written: {}", exception.what());
-  }
-
-  try {
-    dumpPerturbedEigenGaps(perturbed_eigengaps, perturbedEigenGapsFilename);
-  } catch (const std::exception &exception) {
-    logger::warn("Perturbed eigengaps data cannot be written: {}",
-                 exception.what());
-  }
-
-  throw exception(std::string("cannot find the number of clusters. eigenvecs, "
-                              "eigengaps and perturbed eigengaps written to ") +
-                  std::string(eigenVecsFilename) + ", " +
-                  std::string(eigenGapsFilename) + " and " +
-                  std::string(perturbedEigenGapsFilename));
+  // The permutations ended with a valid eigengap but without reaching the end
+  // of the search. This happens when the first eigengap is not tested
+  // (the default) and it is the only useful one (e.g. --maxClusters 1), so the
+  // loop never runs, or when no permutation is evaluated (--maxPermutations
+  // not above --minPermutations). The last valid eigengap is the solution (it
+  // threw "cannot find the number of clusters", which aborted the program).
+  std::vector<unsigned> significantIndices(valid_eigengap_index.value() + 1);
+  std::ranges::iota(significantIndices, 0u);
+  return {valid_eigengap_index.value() + 1,
+          std::move(dataEigenVecs),
+          std::move(dataEigenGaps),
+          std::move(perturbed_eigengaps),
+          std::move(significantIndices),
+          std::move(filteredToUnfilteredBases),
+          std::move(adjacency),
+          std::move(permutation_log)};
 }
 
 void print_log_data(LogData const &log_data, Args const &args,

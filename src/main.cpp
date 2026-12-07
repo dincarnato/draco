@@ -1,5 +1,6 @@
 #include "args.hpp"
 #include "draco.hpp"
+#include "input_files.hpp"
 #include "logger.hpp"
 #include "mutation_map.hpp"
 #include "parallel/blocking_queue.hpp"
@@ -94,6 +95,49 @@ int main(int argc, char *argv[]) {
       args.min_windows_overlap() > 1.f) {
     bail("--minWinOverlap must be between 0 and 1 (a fraction of the "
          "window length)");
+  }
+
+  // The files named on the command line are checked before anything is
+  // read or written: every problem is reported by the name of its file.
+  {
+    input_files::Files files;
+    for (auto const &mm_filename : args.mm_filenames()) {
+      files.mm.emplace_back(mm_filename);
+    }
+    files.whitelist = args.whitelist();
+    files.output = args.output_filename();
+    files.raw_n_clusters = args.output_raw_n_clusters();
+    files.assignments_directory = args.assignments_dump_directory();
+    auto problems = input_files::check(files);
+    // (the folder of the eigengap data, --saveEigengapData, is made before
+    // the analysis starts)
+    if (args.create_eigengaps_plots()) {
+      if (auto problem = input_files::check_creatable_directory(
+              "folder of the eigengap data", "--eigengapDataOut",
+              args.eigengaps_plots_root_dir())) {
+        problems.push_back(std::move(*problem));
+      } else {
+        // a folder and a file that is written cannot have one name (it can
+        // be the folder of the assignments: their files do not clash)
+        for (auto const &[file, option] :
+             {std::pair{files.output, "--output"},
+              std::pair{files.raw_n_clusters, "--outputRawNClusters"}}) {
+          if (not file.empty() and
+              input_files::same_file(args.eigengaps_plots_root_dir(), file)) {
+            problems.push_back(fmt::format(
+                "the folder of the eigengap data '{}' (--eigengapDataOut) is "
+                "also the file given to {}",
+                args.eigengaps_plots_root_dir(), option));
+          }
+        }
+      }
+    }
+    for (auto const &problem : problems) {
+      logger::error("{}", problem);
+    }
+    if (not problems.empty()) {
+      std::exit(EXIT_FAILURE);
+    }
   }
 
   if (not args.assignments_dump_directory().empty()) {

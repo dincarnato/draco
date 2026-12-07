@@ -20,6 +20,11 @@ template <typename Iter> void RingmapData::addReads(Iter begin, Iter end) {
 #ifndef NDEBUG
   std::size_t readsCount = 0;
 #endif
+  // Unless --shape is given only the mutations on A/C bases are kept, from
+  // the moment the reads are loaded: every later step (the selection of the
+  // reads by --minReadMutations, the co-mutation graph, the assignment, the
+  // MM files of --assignmentsDumpDir) then sees the same mutations.
+  bool const keep_all_bases = args_ == nullptr or args_->shape();
   std::ranges::for_each(begin, end, [&, this](auto &&read) {
     auto beginCurrentBaseCoverages =
         std::ranges::next(std::ranges::begin(baseCoverages), read.begin);
@@ -27,7 +32,19 @@ template <typename Iter> void RingmapData::addReads(Iter begin, Iter end) {
         beginCurrentBaseCoverages,
         std::ranges::next(std::ranges::begin(baseCoverages), read.end),
         beginCurrentBaseCoverages, [](unsigned value) { return value + 1; });
-    m_data.addRead(read);
+    if (keep_all_bases) {
+      m_data.addRead(read);
+    } else {
+      MutationMapTranscriptRead filtered_read{
+          .begin = read.begin, .end = read.end, .indices = {}};
+      filtered_read.indices.reserve(read.indices.size());
+      std::ranges::copy_if(read.indices,
+                           std::back_inserter(filtered_read.indices),
+                           [this](unsigned index) {
+                             return isReactiveBase(sequence[index]);
+                           });
+      m_data.addRead(std::move(filtered_read));
+    }
 
 #ifndef NDEBUG
     ++readsCount;

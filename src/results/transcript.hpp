@@ -1,11 +1,13 @@
 #pragma once
 
 #include <algorithm>
+#include <iomanip>
 #include <optional>
 #include <span>
 #include <string>
 #include <vector>
 
+#include "../ios_saver.hpp"
 #include "../window_clusters_with_confidence.hpp"
 #include "jsonify_base.hpp"
 #include "window.hpp"
@@ -43,6 +45,11 @@ std::basic_ostream<CharT, Traits> &jsonify_window_clusters_with_confidence(
     std::basic_ostream<CharT, Traits> &os,
     std::vector<WindowClustersWithConfidence> const
         &detected_clusters_with_confidence) {
+  // the format of every number is set here: nothing is inherited from what
+  // was written to the stream before (three decimals, as these numbers came
+  // out when the stream still carried the format of the windows)
+  IosSaver ios_saver(os);
+  os << std::fixed << std::setprecision(3);
   os << '[';
   auto write_data = [&](auto const &data) {
     os << '{';

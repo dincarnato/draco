@@ -350,7 +350,7 @@ void test_update_iters_and_region_separated_clusters() {
          std::ranges::next(std::ranges::cbegin(windows_reads_indices), 10));
   assert(not previous_region_ends[0].has_value());
   assert(previous_region_ends[1].has_value());
-  assert(*previous_region_ends[1] == 27 + window_size);
+  assert(*previous_region_ends[1] == 27);
   assert(not previous_region_ends[2].has_value());
 
   {
@@ -370,9 +370,9 @@ void test_update_iters_and_region_separated_clusters() {
          std::ranges::next(std::ranges::cbegin(windows_reads_indices), 20));
   assert(not previous_region_ends[0].has_value());
   assert(previous_region_ends[1].has_value());
-  assert(*previous_region_ends[1] == 27 + window_size);
+  assert(*previous_region_ends[1] == 27);
   assert(previous_region_ends[2].has_value());
-  assert(*previous_region_ends[2] == 57 + window_size);
+  assert(*previous_region_ends[2] == 57);
 
   {
     auto windows_and_reads_indices_range = make_windows_and_reads_indices_range(
@@ -390,9 +390,9 @@ void test_update_iters_and_region_separated_clusters() {
          std::ranges::cend(windows_reads_indices));
   assert(not previous_region_ends[0].has_value());
   assert(previous_region_ends[1].has_value());
-  assert(*previous_region_ends[1] == 27 + window_size);
+  assert(*previous_region_ends[1] == 27);
   assert(previous_region_ends[2].has_value());
-  assert(*previous_region_ends[2] == 57 + window_size);
+  assert(*previous_region_ends[2] == 57);
 }
 
 void test_update_iters_and_region_overlapping_clusters() {
@@ -449,7 +449,7 @@ void test_update_iters_and_region_overlapping_clusters() {
          std::ranges::next(std::ranges::cbegin(windows_reads_indices), 10));
   assert(not previous_region_ends[0].has_value());
   assert(previous_region_ends[1].has_value());
-  assert(*previous_region_ends[1] == 27 + window_size - min_bases_overlap);
+  assert(*previous_region_ends[1] == 27);
   assert(not previous_region_ends[2].has_value());
 
   {
@@ -468,9 +468,9 @@ void test_update_iters_and_region_overlapping_clusters() {
          std::ranges::next(std::ranges::cbegin(windows_reads_indices), 14));
   assert(not previous_region_ends[0].has_value());
   assert(previous_region_ends[1].has_value());
-  assert(*previous_region_ends[1] == 27 + window_size - min_bases_overlap);
+  assert(*previous_region_ends[1] == 27);
   assert(previous_region_ends[2].has_value());
-  assert(*previous_region_ends[2] == 39 + window_size - min_bases_overlap);
+  assert(*previous_region_ends[2] == 39);
 
   {
     auto windows_and_reads_indices_range = make_windows_and_reads_indices_range(
@@ -488,9 +488,9 @@ void test_update_iters_and_region_overlapping_clusters() {
          std::ranges::next(std::ranges::cbegin(windows_reads_indices), 18));
   assert(not previous_region_ends[0].has_value());
   assert(previous_region_ends[1].has_value());
-  assert(*previous_region_ends[1] == 51 + window_size - min_bases_overlap);
+  assert(*previous_region_ends[1] == 51);
   assert(previous_region_ends[2].has_value());
-  assert(*previous_region_ends[2] == 39 + window_size - min_bases_overlap);
+  assert(*previous_region_ends[2] == 39);
 
   {
     auto windows_and_reads_indices_range = make_windows_and_reads_indices_range(
@@ -508,9 +508,9 @@ void test_update_iters_and_region_overlapping_clusters() {
          std::ranges::cend(windows_reads_indices));
   assert(not previous_region_ends[0].has_value());
   assert(previous_region_ends[1].has_value());
-  assert(*previous_region_ends[1] == 51 + window_size - min_bases_overlap);
+  assert(*previous_region_ends[1] == 51);
   assert(previous_region_ends[2].has_value());
-  assert(*previous_region_ends[2] == 39 + window_size - min_bases_overlap);
+  assert(*previous_region_ends[2] == 39);
 }
 
 void test_get_best_pre_collapsing_clusters_one_window() {
@@ -982,7 +982,7 @@ static void test_handle_overlapping_regions_advance_iters_and_region_end() {
       previous_overlapping_region_ends[1], windows_iter,
       std::ranges::cend(windows), windows_reads_indices_iter, 2, 5);
   assert(result == HandleOverlappingRegionsResult::Continue);
-  assert(previous_overlapping_region_ends[1] == 120);
+  assert(previous_overlapping_region_ends[1] == 27);
   assert(windows_iter == std::ranges::next(std::ranges::cbegin(windows), 2));
   assert(windows_reads_indices_iter ==
          std::ranges::next(std::ranges::begin(windows_reads_indices_span), 2));
@@ -991,19 +991,21 @@ static void test_handle_overlapping_regions_advance_iters_and_region_end() {
                                       windows_iter, std::ranges::cend(windows),
                                       windows_reads_indices_iter, 1, 5);
   assert(result == HandleOverlappingRegionsResult::Continue);
-  assert(previous_overlapping_region_ends[0] == 124);
+  assert(previous_overlapping_region_ends[0] == 31);
   assert(windows_iter == std::ranges::next(std::ranges::cbegin(windows), 4));
   assert(windows_reads_indices_iter ==
          std::ranges::next(std::ranges::begin(windows_reads_indices_span), 4));
 
+  // The window at 31 with 2 clusters starts after the last window merged
+  // into the previous region with 2 clusters (27): it starts a new region.
   result = handle_overlapping_regions(previous_overlapping_region_ends[1],
                                       windows_iter, std::ranges::cend(windows),
                                       windows_reads_indices_iter, 2, 5);
-  assert(result == HandleOverlappingRegionsResult::Continue);
-  assert(previous_overlapping_region_ends[1] == 126);
-  assert(windows_iter == std::ranges::cend(windows));
+  assert(result == HandleOverlappingRegionsResult::Break);
+  assert(previous_overlapping_region_ends[1] == 27);
+  assert(windows_iter == std::ranges::next(std::ranges::cbegin(windows), 4));
   assert(windows_reads_indices_iter ==
-         std::ranges::end(windows_reads_indices_span));
+         std::ranges::next(std::ranges::begin(windows_reads_indices_span), 4));
 }
 
 static void test_get_min_median_window_size() {

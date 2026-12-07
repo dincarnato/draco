@@ -18,6 +18,7 @@
 #include <oneapi/tbb/parallel_pipeline.h>
 #include <optional>
 #include <ranges>
+#include <system_error>
 #include <thread>
 
 #include <armadillo>
@@ -84,10 +85,27 @@ int main(int argc, char *argv[]) {
   if (args.max_clusters() < 1) {
     bail("--maxClusters must be at least 1");
   }
+  if (args.max_permutations() <= args.min_permutations()) {
+    bail("--maxPermutations ({}) must be greater than --minPermutations ({}): "
+         "the eigengaps are tested from permutation --minPermutations on",
+         args.max_permutations(), args.min_permutations());
+  }
+  if (not(args.min_windows_overlap() >= 0.f) or
+      args.min_windows_overlap() > 1.f) {
+    bail("--minWinOverlap must be between 0 and 1 (a fraction of the "
+         "window length)");
+  }
 
   if (not args.assignments_dump_directory().empty()) {
     logger::debug("Creating directory {}", args.assignments_dump_directory());
-    std::filesystem::create_directories(args.assignments_dump_directory());
+    std::error_code error;
+    std::filesystem::create_directories(args.assignments_dump_directory(),
+                                        error);
+    if (error) {
+      bail("the directory of the assignments '{}' (--assignmentsDumpDir) "
+           "cannot be created: {}",
+           args.assignments_dump_directory(), error.message());
+    }
   }
 
   logger::info("Starting DRACO analysis. This might take a while.");
@@ -110,7 +128,13 @@ int main(int argc, char *argv[]) {
   analysisResult.filenames = args.mm_filenames();
 
   if (args.create_eigengaps_plots()) {
-    fs::create_directory(fs::path(args.eigengaps_plots_root_dir()));
+    std::error_code error;
+    fs::create_directories(fs::path(args.eigengaps_plots_root_dir()), error);
+    if (error) {
+      bail("the folder of the eigengap data '{}' (--eigengapDataOut) cannot "
+           "be created: {}",
+           args.eigengaps_plots_root_dir(), error.message());
+    }
   }
 
   std::vector<parallel::blocking_queue<std::tuple<
@@ -156,6 +180,11 @@ int main(int argc, char *argv[]) {
     raw_n_clusters_stream =
         std::ofstream(args.output_raw_n_clusters(),
                       std::ios_base::out | std::ios_base::trunc);
+    if (not raw_n_clusters_stream->is_open()) {
+      bail("the file of the raw numbers of clusters '{}' "
+           "(--outputRawNClusters) cannot be written",
+           args.output_raw_n_clusters());
+    }
   }
 
   using popped_data_t =

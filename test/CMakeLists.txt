@@ -72,6 +72,7 @@ function(create_tests suffix)
     kmeans
     clusters_replicates
     input_files
+    ptba
   )
   set(ringmap_base_args ${CMAKE_CURRENT_SOURCE_DIR}/ringmap1.txt)
   set(ringmap_shuffle_args ${CMAKE_CURRENT_SOURCE_DIR}/ringmap1.txt)

@@ -2,6 +2,8 @@
 
 #include <ios>
 
+/// Restores the format flags and the precision of a stream when it goes out
+/// of scope.
 struct IosSaver {
   IosSaver(std::ios_base &stream) noexcept
       : stream(&stream), flags(stream.flags()) {}

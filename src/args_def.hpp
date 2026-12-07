@@ -97,10 +97,6 @@ static constexpr auto opts = args::Opts(
             .description("Maximum number of permutations performed to build "
                          "the null model")
             .DEFAULT_VALUE(100),
-        ARG(bool, ignore_first_eigengap)
-            .parameter_name("ignoreFirstEigengap")
-            .description("The first eigengap is ignored")
-            .DEFAULT_VALUE(false),
         ARG(bool, eval_first_eigengap)
             .parameter_name("evalFirstEigengap")
             .description("The first eigengap is tested against its null "

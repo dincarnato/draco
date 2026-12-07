@@ -83,7 +83,9 @@ RingmapData::RingmapData(const std::string &filename, std::string_view sequence,
 
     unsigned hitIndex = 0;
     for (char hit : rawHits) {
-      if (hit == '1')
+      // Without --shape only the mutations on A/C bases are loaded
+      if (hit == '1' and
+          (args.shape() or isReactiveBase(sequence[currentStartIndex + hitIndex])))
         readHits[currentStartIndex + hitIndex] = 1;
 
       ++hitIndex;

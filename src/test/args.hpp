@@ -27,6 +27,9 @@ struct Args : ::Args {
   auto max_permutations() noexcept -> decltype(auto) {
     return (_max_permutations);
   }
+  auto eval_first_eigengap() noexcept -> decltype(auto) {
+    return (_eval_first_eigengap);
+  }
 };
 
 } // namespace test

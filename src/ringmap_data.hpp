@@ -156,6 +156,11 @@ public:
   const data_type &data() const;
   static void removeHighValuesOnAdjacency(arma::mat &adjacency,
                                           double maxFraction);
+  /// The bases whose mutations DRACO uses without --shape (DMS-like data:
+  /// A and C, in either case). With --shape every base is used.
+  static constexpr bool isReactiveBase(char base) noexcept {
+    return base == 'A' or base == 'C' or base == 'a' or base == 'c';
+  }
   void shed(unsigned begin,
             unsigned end = std::numeric_limits<unsigned>::max());
   void remove(unsigned begin,

@@ -22,6 +22,7 @@ function(create_tests suffix)
       ${PROJECT_SOURCE_DIR}/src/draco.cpp
       ${PROJECT_SOURCE_DIR}/src/graph_cut.cpp
       ${PROJECT_SOURCE_DIR}/src/kolmogorov_smirnov.cpp
+      ${PROJECT_SOURCE_DIR}/src/input_files.cpp
       ${PROJECT_SOURCE_DIR}/src/logger.cpp
       ${PROJECT_SOURCE_DIR}/src/mutation_map.cpp
       ${PROJECT_SOURCE_DIR}/src/mutation_map_transcript.cpp
@@ -70,6 +71,7 @@ function(create_tests suffix)
     draco
     kmeans
     clusters_replicates
+    input_files
   )
   set(ringmap_base_args ${CMAKE_CURRENT_SOURCE_DIR}/ringmap1.txt)
   set(ringmap_shuffle_args ${CMAKE_CURRENT_SOURCE_DIR}/ringmap1.txt)

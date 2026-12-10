@@ -383,12 +383,6 @@ void output_raw_n_clusters(std::ofstream &raw_n_clusters_stream,
   }
 }
 
-double get_pre_collapsing_clusters_mean(
-    PtbaOnReplicate const &ptba_on_replicate,
-    std::span<const PreCollapsingClusters> pre_collapsing_clusters,
-    std::vector<std::uint16_t> &bases_clusters_buffer,
-    std::vector<std::uint16_t> &bases_count_buffer) noexcept;
-
 /// Number of clusters of every window as the selection of the window length
 /// sees it: the highest number k such that the window belongs to a run of at
 /// least --maxIgnoreWins + 1 consecutive windows with k clusters or more (0
@@ -481,8 +475,9 @@ struct HandleTranscripts {
 
 protected:
   /**
-   * Returns the windows information related to the window size that leads to
-   * the highest number of clusters.
+   * Returns the windows information related to the window size with the
+   * highest score (see get_windows_max_clusters_mean), the longest one on a
+   * tie.
    */
   std::optional<std::tuple<std::vector<PreCollapsingClusters>, WindowsInfo,
                            std::vector<PtbaOnReplicate>>>
@@ -558,7 +553,6 @@ protected:
     auto best_window_size_index = [&] {
       if (std::size(all_pre_collapsing_clusters) > 1) {
         std::vector<std::uint16_t> bases_clusters_buffer;
-        std::vector<std::uint16_t> bases_count_buffer;
 
         return std::get<0>(std::ranges::max(
             std::views::zip(std::views::iota(0uz),
@@ -568,9 +562,23 @@ protected:
                   auto &&[window_size_index, ptba_on_replicate_results,
                           pre_collapsing_clusters] = tuple;
                   assert(not std::empty(ptba_on_replicate_results));
-                  auto mean = get_pre_collapsing_clusters_mean(
-                      ptba_on_replicate_results[0], pre_collapsing_clusters,
-                      bases_clusters_buffer, bases_count_buffer);
+                  auto const supported_windows_n_clusters =
+                      get_supported_windows_n_clusters(pre_collapsing_clusters,
+                                                       args);
+                  auto mean = get_windows_max_clusters_mean(
+                      ptba_on_replicate_results[0],
+                      supported_windows_n_clusters, bases_clusters_buffer);
+                  // Ties (also every length at zero, when no number of
+                  // clusters has enough consecutive windows) are decided by
+                  // the same score on the numbers of the single windows.
+                  auto const all_windows_n_clusters =
+                      pre_collapsing_clusters |
+                      std::views::transform([](auto const &window_clusters) {
+                        return window_clusters.n_clusters;
+                      });
+                  auto const all_windows_mean = get_windows_max_clusters_mean(
+                      ptba_on_replicate_results[0], all_windows_n_clusters,
+                      bases_clusters_buffer);
                   auto window_size = windows_info_all_window_sizes
                                          .window_sizes[window_size_index];
                   auto window_offset = std::visit(
@@ -581,7 +589,7 @@ protected:
                                                      window_offset::Single>) {
                           logger::debug(
                               "Transcript {}, window size {}, the average of "
-                              "the number of clusters is {}",
+                              "the highest number of clusters per base is {}",
                               transcript_result.name, window_size, mean);
                           return window_offset.value;
                         } else if constexpr (std::is_same_v<
@@ -591,7 +599,8 @@ protected:
                               window_offset.value[window_size_index];
                           logger::debug(
                               "Transcript {}, window size {}, window offset "
-                              "{}, the average of the number of clusters is {}",
+                              "{}, the average of the highest number of "
+                              "clusters per base is {}",
                               transcript_result.name, window_size,
                               cur_window_offset, mean);
                           return cur_window_offset;
@@ -600,25 +609,15 @@ protected:
                         }
                       },
                       windows_info_all_window_sizes.window_offset);
-                  return std::tuple(window_size_index, mean, window_size,
-                                    window_offset);
+                  return std::tuple(window_size_index, mean, all_windows_mean,
+                                    window_size, window_offset);
                 }),
             [](auto &&a, auto &&b) {
-              if (std::get<1>(a) > std::get<1>(b)) {
-                return false;
-              }
-
-              if (std::get<1>(a) == std::get<1>(b)) {
-                if (std::get<2>(a) > std::get<2>(b)) {
-                  return false;
-                }
-
-                if (std::get<2>(a) == std::get<2>(b)) {
-                  return std::get<3>(a) < std::get<3>(b);
-                }
-              }
-
-              return true;
+              return worse_window_length(
+                  WindowLengthScore{std::get<1>(a), std::get<2>(a),
+                                    std::get<3>(a), std::get<4>(a)},
+                  WindowLengthScore{std::get<1>(b), std::get<2>(b),
+                                    std::get<3>(b), std::get<4>(b)});
             }));
       } else {
         return 0uz;

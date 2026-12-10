@@ -170,9 +170,8 @@ void update_iters_and_region(
   // the start of the last one, so that the main loop skips the merged
   // windows it reaches later instead of starting a second region that ends
   // where this one ends.
-  if (n_clusters > 0 and
-      first_different_clusters_size_iter !=
-          std::end(windows_and_reads_indices_range)) {
+  if (n_clusters > 0 and first_different_clusters_size_iter !=
+                             std::end(windows_and_reads_indices_range)) {
     std::optional<std::uint16_t> last_merged_start_base;
     for (auto const &tuple : windows_and_reads_indices_range) {
       auto const &window = std::get<1>(tuple);

@@ -398,6 +398,52 @@ std::vector<unsigned> get_supported_windows_n_clusters(
     std::span<const PreCollapsingClusters> pre_collapsing_clusters,
     Args const &args);
 
+/// Score of a window length: every base takes the highest number of clusters
+/// of the windows covering it (0 when none of them has clusters), and the
+/// score is the mean over the bases spanned by the windows. (It used to be
+/// the mean over the bases of the mean number of clusters of the windows
+/// covering each base, the windows that could not be analysed, too few
+/// reads, counting as zero: a length was penalised for its skipped windows
+/// whatever the others found, and a base seen with two conformations by one
+/// window and one by its neighbours counted for less than two.)
+template <typename R>
+  requires std::ranges::range<R> and
+           std::same_as<std::ranges::range_value_t<R>, unsigned>
+double get_windows_max_clusters_mean(
+    PtbaOnReplicate const &ptba_on_replicate, R &&windows_n_clusters,
+    std::vector<std::uint16_t> &bases_clusters_buffer) noexcept {
+  auto const window_size = ptba_on_replicate.window_size;
+  auto const &windows = ptba_on_replicate.windows;
+  assert(!std::empty(windows));
+  assert(std::size(windows) == std::size(windows_n_clusters));
+
+  auto begin_base_index = windows[0].start_base;
+  auto end_base_index =
+      windows[std::size(windows) - 1].start_base + window_size;
+
+  auto buffers_size =
+      static_cast<std::size_t>(end_base_index - begin_base_index);
+  bases_clusters_buffer.assign(buffers_size, static_cast<std::uint16_t>(0));
+
+  for (auto &&[window, n_clusters] :
+       std::views::zip(windows, windows_n_clusters)) {
+    auto const clipped_n_clusters =
+        static_cast<std::uint16_t>(std::min<unsigned>(
+            n_clusters, std::numeric_limits<std::uint16_t>::max()));
+    for (auto &base_n_clusters :
+         bases_clusters_buffer |
+             std::views::drop(window.start_base - begin_base_index) |
+             std::views::take(window_size)) {
+      base_n_clusters = std::max(base_n_clusters, clipped_n_clusters);
+    }
+  }
+
+  auto sum = std::ranges::fold_left(
+      bases_clusters_buffer, 0.,
+      [](double acc, std::uint16_t n_clusters) { return acc + n_clusters; });
+  return sum / static_cast<double>(buffers_size);
+}
+
 enum class RedundantPatterns {
   AllZeros,
   Redundant,

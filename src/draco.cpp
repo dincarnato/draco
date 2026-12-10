@@ -595,7 +595,12 @@ void merge_windows_and_add_window_results(
       auto const window_size = end_index - begin_index;
       std::vector<unsigned> coverages(window_size, 0u);
       {
-        std::set<std::uint32_t> reads_indices;
+        // The union of the reads of the merged windows (a read spans several
+        // of them), marked in a bitmap rather than collected in a set: the
+        // windows of a deep dataset hold 10^5 reads each.
+        auto &&data = ringmap_data.data();
+        std::vector<std::uint8_t> read_used(data.rows_size(), 0);
+        std::vector<std::uint32_t> reads_indices;
         std::ranges::for_each(
             windows_and_reads_indices_range |
                 std::views::filter([&](auto const &tuple) {
@@ -605,14 +610,14 @@ void merge_windows_and_add_window_results(
                 std::views::transform(
                     [](auto const &tuple) { return std::get<2>(tuple); }),
             [&](auto const &indices) {
-              reads_indices.insert(std::begin(indices), std::end(indices));
+              for (auto const read_index : indices) {
+                assert(read_index < read_used.size());
+                if (not read_used[read_index]) {
+                  read_used[read_index] = 1;
+                  reads_indices.push_back(read_index);
+                }
+              }
             });
-
-        auto &&data = ringmap_data.data();
-        assert(std::all_of(std::begin(reads_indices), std::end(reads_indices),
-                           [nrows = data.rows_size()](auto const read_index) {
-                             return read_index < nrows;
-                           }));
 
         for (auto &&read_index : reads_indices) {
           auto &&row = data.row(read_index);

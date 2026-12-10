@@ -2,6 +2,7 @@
 #include "args.hpp"
 #include "fmt/base.h"
 #include "graph_cut.hpp"
+#include "input_files.hpp"
 #include "kmeans.hpp"
 #include "logger.hpp"
 #include "mutation_map_transcript.hpp"
@@ -507,7 +508,8 @@ void assign_reads_to_clusters(
 void dump_assignments(results::Transcript const &transcript,
                       results::Window &window, RingmapData const &ringmap,
                       std::optional<std::size_t> replicate_index,
-                      std::string_view assignments_dump_directory) {
+                      std::string_view assignments_dump_directory,
+                      std::span<std::filesystem::path const> protected_files) {
   auto mm_basename = std::format("{}_{}-{}", transcript.name,
                                  window.begin_index, window.end_index - 1);
   auto mm_filename = ([&]() {
@@ -519,6 +521,18 @@ void dump_assignments(results::Transcript const &transcript,
   })();
   auto mm_path =
       std::filesystem::path{assignments_dump_directory} / mm_filename;
+  // (an MM file given with --mm can have the name of a dump: "t_0-299.mm"
+  // for transcript t, with --assignmentsDumpDir its folder)
+  for (auto const &file : protected_files) {
+    if (input_files::same_file(mm_path, file)) {
+      logger::error("The reads of transcript {}, region {}-{}, are not "
+                    "written to '{}': it is a file named on the command "
+                    "line, which would be overwritten",
+                    transcript.name, window.begin_index, window.end_index - 1,
+                    mm_path.string());
+      return;
+    }
+  }
   MutationMapWriter mm_writer{mm_path};
 
   auto ringmap_data = ringmap.data();

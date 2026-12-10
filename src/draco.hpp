@@ -15,6 +15,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <format>
 #include <iterator>
 #include <mutex>
@@ -233,10 +234,15 @@ void assign_reads_to_clusters(
     RingmapData::clusters_assignment_type &&clusters_assignment,
     RingmapData const &ringmap, RingmapData const &filteredRingmap);
 
+/// Writes the reads of a region, by cluster, in an MM file of
+/// `assignments_dump_directory`. A file of `protected_files` (the files named
+/// on the command line) is never written over: the dump is then left out
+/// with an error in the log.
 void dump_assignments(results::Transcript const &transcript,
                       results::Window &window, RingmapData const &ringmap,
                       std::optional<std::size_t> replicate_index,
-                      std::string_view assignments_dump_directory);
+                      std::string_view assignments_dump_directory,
+                      std::span<std::filesystem::path const> protected_files);
 
 struct NWindowsAndPreciseOffsets {
   std::vector<std::size_t> all_n_windows;
@@ -1027,9 +1033,20 @@ public:
                   if (std::size(ptba_on_replicate_results) > 1) {
                     usable_replicate_index.emplace(replicate_index);
                   }
+                  std::vector<std::filesystem::path> protected_files(
+                      std::begin(args.mm_filenames()),
+                      std::end(args.mm_filenames()));
+                  for (auto const &file :
+                       {args.whitelist(), args.output_filename(),
+                        args.output_raw_n_clusters()}) {
+                    if (not file.empty()) {
+                      protected_files.emplace_back(file);
+                    }
+                  }
                   dump_assignments(transcript_result, window, ringmap,
                                    usable_replicate_index,
-                                   args.assignments_dump_directory());
+                                   args.assignments_dump_directory(),
+                                   protected_files);
                 }
 
                 if (std::all_of(std::cbegin(*window.patterns),

@@ -444,6 +444,25 @@ double get_windows_max_clusters_mean(
   return sum / static_cast<double>(buffers_size);
 }
 
+/// What decides between the window lengths of a transcript: the score
+/// (get_windows_max_clusters_mean with the --maxIgnoreWins requirement),
+/// then the same score on the numbers of the single windows, then the
+/// longest length, then the largest offset. True when `a` is worse than `b`.
+struct WindowLengthScore {
+  double score;
+  double single_windows_score;
+  unsigned window_size;
+  unsigned window_offset;
+};
+
+inline bool worse_window_length(WindowLengthScore const &a,
+                                WindowLengthScore const &b) noexcept {
+  return std::tuple(a.score, a.single_windows_score, a.window_size,
+                    a.window_offset) <
+         std::tuple(b.score, b.single_windows_score, b.window_size,
+                    b.window_offset);
+}
+
 enum class RedundantPatterns {
   AllZeros,
   Redundant,

@@ -99,6 +99,19 @@ void test_merge_windows_and_add_window_results_not_merging() {
       std::array{1, 2, 1, 2}));
 }
 
+// With the default --minWinOverlap (0.2 of the window: 4 bases) the
+// windows 4 bases apart overlap by 16 bases, so those with the same number of
+// clusters are merged: one region with 1 cluster (bases 0-23) and one with 2
+// (bases 2-25).
+void test_merge_windows_and_add_window_results_default_overlap() {
+  auto const regions = merge_alternating_windows(std::nullopt);
+  assert(std::size(regions) == 2);
+  assert(regions[0].weighted_clusters.getClustersSize() == 1);
+  assert(regions[0].begin_index == 0 and regions[0].end_index == 24);
+  assert(regions[1].weighted_clusters.getClustersSize() == 2);
+  assert(regions[1].begin_index == 2 and regions[1].end_index == 26);
+}
+
 void test_make_windows_and_reads_indices_range_same_clusters() {
   constexpr std::size_t n_clusters = 2;
   constexpr std::size_t window_size = 17;
@@ -1588,6 +1601,7 @@ int main() {
   logger::instance.set_level(logger::Level::error);
 
   test_merge_windows_and_add_window_results_not_merging();
+  test_merge_windows_and_add_window_results_default_overlap();
   test_make_windows_and_reads_indices_range_same_clusters();
   test_make_windows_and_reads_indices_range_separated_clusters();
   test_make_windows_and_reads_indices_range_overlapping_clusters();

@@ -5,7 +5,9 @@
 #include "mutation_map_transcript.hpp"
 #include "mutation_map_transcript_read.hpp"
 #include "results/analysis.hpp"
+#include "results/jsonify.hpp"
 #include "results/transcript.hpp"
+#include "results/window.hpp"
 #include "ringmap_matrix.hpp"
 #include "test/args.hpp"
 #include "weighted_clusters.hpp"
@@ -22,6 +24,7 @@
 #include <optional>
 #include <ranges>
 #include <span>
+#include <sstream>
 #include <stdexcept>
 #include <string_view>
 #include <vector>
@@ -1515,7 +1518,44 @@ test_get_pre_collapsing_clusters_mean_one_replicate_overlapping_windows() {
                       static_cast<double>(2u + window_size)) < 1e-6);
 }
 
+// A transcript is written with the same text whatever was written to the
+// stream before it (the precision set for the windows used to stay on the
+// stream, and the `fixed` flag could not be cleared).
+static void test_transcript_json_does_not_depend_on_the_stream_state() {
+  results::Transcript transcript(1);
+  transcript.name = "transcript";
+  transcript.sequence = "ACGU";
+  transcript.reads = {100u};
+  results::Window window;
+  window.begin_index = 0;
+  window.end_index = 4;
+  window.fractions = {0.25, 0.75};
+  window.coverages = {10u, 10u, 10u, 10u};
+  transcript.windows[0] = std::vector<results::Window>{window};
+  transcript.detected_clusters_with_confidence = {
+      WindowClustersWithConfidence{.n_clusters = 2,
+                                   .confidence = 0.123456f,
+                                   .heterogeneity = 0.654321f,
+                                   .start_base = 0,
+                                   .end_base = 4}};
+
+  std::ostringstream stream;
+  auto const flags = stream.flags();
+  auto const precision = stream.precision();
+  results::jsonify(stream, transcript);
+  auto const first = stream.str();
+  assert(stream.flags() == flags and stream.precision() == precision);
+  stream.str({});
+  results::jsonify(stream, transcript);
+  assert(stream.str() == first);
+
+  assert(first.contains("\"stoichiometries\":[0.250,0.750]"));
+  assert(first.contains("\"confidence\":0.123,"));
+  assert(first.contains("\"heterogeneity\":0.654,"));
+}
+
 int main() {
+  test_transcript_json_does_not_depend_on_the_stream_state();
   logger::instance.set_level(logger::Level::error);
 
   test_merge_windows_and_add_window_results_not_merging();

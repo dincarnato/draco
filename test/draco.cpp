@@ -986,7 +986,7 @@ static void test_handle_overlapping_regions_should_break() {
          std::ranges::begin(windows_reads_indices_span));
 }
 
-static void test_handle_overlapping_regions_advance_iters_and_region_end() {
+static void test_handle_overlapping_regions_advance_iters() {
   std::vector<Window> windows{
       Window{.start_base = 23,
              .weights = WeightedClusters(100, 2),
@@ -1613,7 +1613,7 @@ int main() {
   test_add_detected_clusters_with_confidence();
   test_handle_transcripts_clusters_confidences();
   test_handle_overlapping_regions_should_break();
-  test_handle_overlapping_regions_advance_iters_and_region_end();
+  test_handle_overlapping_regions_advance_iters();
   test_get_min_median_window_size();
   test_get_min_median_window_size_empty();
   test_get_windows_info_default_args();

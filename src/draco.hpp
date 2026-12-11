@@ -707,6 +707,22 @@ public:
     std::vector<std::optional<unsigned>> windows_max_clusters_constraints(
         n_windows, std::nullopt);
 
+    // Per-window input of the graph cut: the co-mutation matrices of the
+    // replicates (only the replicates with reads) and the window-relative
+    // position of their bases. It does not depend on the number of clusters,
+    // so it is computed the first time a pass cuts the window (more than one
+    // cluster) and reused by the later passes (one more after every
+    // reduction of the number of clusters of a region); it used to be
+    // computed again in every pass. Only the windows that are cut keep it:
+    // a matrix is (filtered bases)^2 doubles per replicate. The coverages
+    // and the reads of every window, needed by every pass, are computed once
+    // for all the windows.
+    struct WindowGraphInput {
+      bool computed = false;
+      std::vector<arma::mat> covariances;
+      std::vector<unsigned> positions;
+    };
+    std::vector<WindowGraphInput> windows_graph_inputs(n_windows);
     std::vector<std::vector<unsigned>> replicates_windows_reads_indices_vec(
         n_windows * std::size(ringmaps_data));
     auto replicates_windows_reads_indices =
@@ -757,6 +773,46 @@ public:
              }) |
              std::views::as_rvalue | std::ranges::to<std::vector>();
     };
+    auto const compute_graph_input = [&](std::size_t window_index) {
+      auto &graph_input = windows_graph_inputs[window_index];
+      graph_input.computed = true;
+      auto replicates_filtered_data = window_data(window_index);
+
+      RingmapData::filter_bases_on_replicates(replicates_filtered_data);
+      for (auto &filtered_data : replicates_filtered_data) {
+        filtered_data.filterReads();
+      }
+      RingmapData::filter_bases_on_replicates(replicates_filtered_data);
+
+      auto with_reads = replicates_filtered_data |
+                        std::views::filter([](const auto &filtered_data) {
+                          return filtered_data.data().rows_size() > 0;
+                        });
+      if (std::ranges::empty(with_reads)) {
+        return;
+      }
+      graph_input.covariances =
+          with_reads | std::views::transform([](const auto &filtered_data) {
+            auto base_weights = filtered_data.getBaseWeights().lock();
+            assert(base_weights);
+            return filtered_data.data().covariance(*base_weights);
+          }) |
+          std::views::as_rvalue | std::ranges::to<std::vector>();
+
+      // Window-relative position of every base of the covariance matrices
+      // (the same for all the replicates, see filter_bases_on_replicates).
+      auto const &filtered_data = *std::ranges::begin(with_reads);
+      graph_input.positions.resize(filtered_data.data().cols_size());
+      for (auto const &[filtered_index, unfiltered_index] :
+           filtered_data.getFilteredToNonFilteredMap()) {
+        assert(filtered_index < graph_input.positions.size());
+        graph_input.positions[filtered_index] = unfiltered_index;
+      }
+    };
+
+    tbb::parallel_for(0uz, n_windows,
+                      [&](auto window_index) { window_data(window_index); });
+
     for (bool stop = false; not stop;) {
       stop = true;
       std::ranges::fill(transcript_result.windows, std::nullopt);
@@ -840,57 +896,35 @@ public:
                std::numeric_limits<std::uint8_t>::max());
         auto n_clusters =
             static_cast<std::uint8_t>(windows_n_clusters[window_index]);
-        auto replicates_filtered_data = window_data(window_index);
-
-        RingmapData::filter_bases_on_replicates(replicates_filtered_data);
-        for (auto &filtered_data : replicates_filtered_data) {
-          filtered_data.filterReads();
+        auto const &graph_input = windows_graph_inputs[window_index];
+        if (n_clusters > 1 and not graph_input.computed) {
+          compute_graph_input(window_index);
         }
-        RingmapData::filter_bases_on_replicates(replicates_filtered_data);
 
-        typename RingmapData::clusters_pattern_type patterns;
-        for (;;) {
-          if (n_clusters > 1 and
-              std::ranges::any_of(replicates_filtered_data,
-                                  [](auto const &filtered_data) {
-                                    return filtered_data.data().rows_size() > 0;
-                                  })) {
-            auto replicates_covariance =
-                replicates_filtered_data |
-                std::views::filter([](const auto &filtered_data) {
-                  return filtered_data.data().rows_size() > 0;
-                }) |
-                std::views::transform([](const auto &filtered_data) {
-                  auto base_weights = filtered_data.getBaseWeights().lock();
-                  assert(base_weights);
-                  return filtered_data.data().covariance(*base_weights);
-                }) |
-                std::views::as_rvalue | std::ranges::to<std::vector>();
+        if (n_clusters > 1 and not graph_input.covariances.empty()) {
+          auto graphCutResults =
+              get_weighted_clusters(n_clusters, graph_input.covariances,
+                                    transcript_result, window_index);
+          assert(graphCutResults.getElementsSize() ==
+                 graph_input.positions.size());
 
-            auto graphCutResults =
-                get_weighted_clusters(n_clusters, replicates_covariance,
-                                      transcript_result, window_index);
-
-            std::ranges::for_each(
-                std::views::zip(replicates_filtered_data,
-                                ptba_on_replicate_results),
-                [&](auto pair) {
-                  auto &&[filtered_data, ptba_on_replicate_result] = pair;
-                  auto clusters =
-                      filtered_data.getUnfilteredWeights(graphCutResults);
-
-                  assert(clusters.getElementsSize() == window_size);
-                  ptba_on_replicate_result.windows[window_index].weights =
-                      std::move(clusters);
-                });
-
-            break;
-          } else {
-            for (auto &ptba_on_replicate_result : ptba_on_replicate_results) {
-              ptba_on_replicate_result.windows[window_index].weights =
-                  WeightedClusters(window_size, n_clusters);
-            }
-            break;
+          // Back to the window coordinates (the bases filtered out get
+          // zero weights), the same for every replicate.
+          WeightedClusters clusters(window_size, n_clusters, false);
+          for (auto const &[filtered_index, position] :
+               std::views::zip(std::views::iota(0uz), graph_input.positions)) {
+            assert(position < window_size);
+            auto &&source = graphCutResults[filtered_index];
+            auto &&target = clusters[position];
+            std::ranges::copy(source, std::ranges::begin(target));
+          }
+          for (auto &ptba_on_replicate_result : ptba_on_replicate_results) {
+            ptba_on_replicate_result.windows[window_index].weights = clusters;
+          }
+        } else {
+          for (auto &ptba_on_replicate_result : ptba_on_replicate_results) {
+            ptba_on_replicate_result.windows[window_index].weights =
+                WeightedClusters(window_size, n_clusters);
           }
         }
       });

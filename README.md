@@ -83,7 +83,7 @@ DRACO's output files will be placed inside the `/my/mm/files` directory.
 - CMake v3.8 or higher (<https://cmake.org/download/>)
 - OpenBLAS (<https://www.openblas.net>)
 - Armadillo v9.850.1 or higher (<http://arma.sourceforge.net>)
-- Boost v1.66 or higher (<https://www.boost.org>)
+- Boost v1.66 or higher, with the Boost.Thread library (<https://www.boost.org>)
 - dlib v19.4.0 or higher (<http://dlib.net>)
 - Intel oneAPI Thread Building Blocks (<https://software.intel.com/content/www/us/en/develop/tools/oneapi/components/onetbb.html>)
 

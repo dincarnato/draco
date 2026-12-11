@@ -389,6 +389,15 @@ double get_pre_collapsing_clusters_mean(
     std::vector<std::uint16_t> &bases_clusters_buffer,
     std::vector<std::uint16_t> &bases_count_buffer) noexcept;
 
+/// Number of clusters of every window as the selection of the window length
+/// sees it: the highest number k such that the window belongs to a run of at
+/// least --maxIgnoreWins + 1 consecutive windows with k clusters or more (0
+/// when there is none). With --maxIgnoreWins 0 these are the numbers of the
+/// windows.
+std::vector<unsigned> get_supported_windows_n_clusters(
+    std::span<const PreCollapsingClusters> pre_collapsing_clusters,
+    Args const &args);
+
 enum class RedundantPatterns {
   AllZeros,
   Redundant,

@@ -1331,3 +1331,46 @@ double get_pre_collapsing_clusters_mean(
 
   return sum / static_cast<double>(buffers_size);
 }
+
+std::vector<unsigned> get_supported_windows_n_clusters(
+    std::span<const PreCollapsingClusters> pre_collapsing_clusters,
+    Args const &args) {
+  auto windows_n_clusters =
+      pre_collapsing_clusters |
+      std::views::transform([](auto const &window_pre_collapsing_clusters) {
+        return window_pre_collapsing_clusters.n_clusters;
+      }) |
+      std::ranges::to<std::vector>();
+  auto const min_run =
+      static_cast<std::size_t>(args.max_collapsing_windows()) + 1;
+  if (min_run <= 1 or std::empty(windows_n_clusters)) {
+    return windows_n_clusters;
+  }
+
+  // A window keeps the highest number k such that it belongs to a run of at
+  // least min_run consecutive windows with k clusters or more.
+  auto const n_windows = std::size(windows_n_clusters);
+  std::vector<unsigned> supported(n_windows, 0u);
+  auto const highest = std::ranges::max(windows_n_clusters);
+  for (unsigned level = 1; level <= highest; ++level) {
+    for (std::size_t begin = 0; begin < n_windows;) {
+      if (windows_n_clusters[begin] < level) {
+        ++begin;
+        continue;
+      }
+      auto end = begin;
+      while (end < n_windows and windows_n_clusters[end] >= level) {
+        ++end;
+      }
+      if (end - begin >= min_run) {
+        std::fill(
+            std::next(std::begin(supported),
+                      static_cast<std::ptrdiff_t>(begin)),
+            std::next(std::begin(supported), static_cast<std::ptrdiff_t>(end)),
+            level);
+      }
+      begin = end;
+    }
+  }
+  return supported;
+}

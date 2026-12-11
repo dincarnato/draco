@@ -432,7 +432,7 @@ static void test_from_serialized_data(char const *filename) {
               test::WindowsMerger::get_best_distance_and_permutation_between(
                   windows_merger, window_index_a, window_index_b)
                   .first;
-          assert(std::abs(best_distance - *distance_iter) < 1e-2);
+          assert(std::abs(best_distance - *distance_iter) < 1e-9);
         }
       }
     }

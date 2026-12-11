@@ -71,6 +71,7 @@ function(create_tests suffix)
     draco
     kmeans
     clusters_replicates
+    merge_regions
     input_files
     ptba
   )

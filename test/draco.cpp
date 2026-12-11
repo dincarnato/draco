@@ -37,7 +37,7 @@
 #include <vector>
 
 // Windows of 20 bases every 2 bases, with 1, 2, 1, 2 clusters: the regions
-// they give with --minWindowsOverlap `min_windows_overlap`.
+// they give with --minWinOverlap `min_windows_overlap`.
 static auto
 merge_alternating_windows(std::optional<float> min_windows_overlap) {
   test::Args args;

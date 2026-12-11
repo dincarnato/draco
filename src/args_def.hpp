@@ -251,7 +251,7 @@ static constexpr auto opts = args::Opts(
                 "equal across multiple clusters, the read is discarded")
             .DEFAULT_VALUE(false),
         ARG(float, min_windows_overlap)
-            .parameter_name("minWindowsOverlap")
+            .parameter_name("minWinOverlap")
             .description(
                 "Minimum overlap between two non-contiguous "
                 "windows with the same number of conformations in "

@@ -191,7 +191,15 @@ static constexpr auto opts = args::Opts(
                 "is interpreted as a fraction of the median read length. If "
                 "this value "
                 "is > 1, it is interpreted as the absolute length of the "
-                "window. [Note: this "
+                "window. Several comma-separated lengths are analysed "
+                "separately and one is kept for each transcript: every base "
+                "takes the highest number of conformations of the windows "
+                "covering it (0 when none of them could be analysed; a "
+                "number counts only when at least --maxIgnoreWins + 1 "
+                "consecutive windows have it or a higher one), and the "
+                "length with the highest mean over the bases is kept; ties "
+                "go to the highest mean without the --maxIgnoreWins "
+                "requirement, then to the longest length. [Note: this "
                 "parameter and \"--winLenFracRnaLen\"  are mutually exclusive]")
             .DEFAULT_VALUE(100),
         ARG(std::vector<double>, window_size_fraction_transcript_size)
@@ -213,7 +221,10 @@ static constexpr auto opts = args::Opts(
             .parameter_name("maxIgnoreWins")
             .description(
                 "Maximum number of internal windows with a different number of "
-                "clusters to ignore when merging two external sets of windows")
+                "clusters to ignore when merging two external sets of windows "
+                "(a number of clusters then needs at least this many "
+                "consecutive windows plus one also when the window length is "
+                "selected, see --winLen)")
             .DEFAULT_VALUE(0),
         ARG(unsigned, min_surrounding_windows_size)
             .parameter_name("minExtWins")

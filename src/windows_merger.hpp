@@ -105,7 +105,11 @@ private:
   distances_type windows_distances;
   std::vector<coverage_type> cache_high_coverages;
 
+  // penalty for the bases that two blocks do not share, per window length
   double non_overlap_penalty = 0.5;
+  // length of the windows (the longest; all the windows of a region have the
+  // same length)
+  bases_size_type window_length = 0;
   static constexpr bases_size_type initial_cache_bases_capacity = 4;
 };
 

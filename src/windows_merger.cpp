@@ -2,6 +2,7 @@
 #include "logger.hpp"
 
 #include <exception>
+#include <iterator>
 #include <numeric>
 #include <type_traits>
 
@@ -22,7 +23,8 @@ WindowsMerger::WindowsMerger(WindowsMerger &&other) noexcept(
       cache(std::move(other.cache)),
       cache_indices(std::move(other.cache_indices)),
       windows_distances(std::move(other.windows_distances)),
-      non_overlap_penalty(other.non_overlap_penalty) {}
+      non_overlap_penalty(other.non_overlap_penalty),
+      window_length(other.window_length) {}
 
 WindowsMerger &WindowsMerger::operator=(WindowsMerger &&other) noexcept(
     std::is_nothrow_move_assignable_v<queue_type> and
@@ -37,6 +39,7 @@ WindowsMerger &WindowsMerger::operator=(WindowsMerger &&other) noexcept(
   cache_indices = std::move(other.cache_indices);
   windows_distances = std::move(other.windows_distances);
   non_overlap_penalty = other.non_overlap_penalty;
+  window_length = other.window_length;
 
   return *this;
 }
@@ -98,6 +101,21 @@ void WindowsMerger::transform_window_to_native(
 
   auto &&window_coverages = new_window.coverages();
   ranges::copy(coverages, ranges::begin(window_coverages));
+
+  // A base filtered out of the window has no weights (all zero) but the
+  // coverage of the window: it takes no part in the means and distances,
+  // instead of pulling the weights of the region towards zero there.
+  {
+    auto weights_iter = ranges::begin(weights);
+    const auto weights_end = ranges::end(weights);
+    auto coverages_iter = ranges::begin(window_coverages);
+    for (; weights_iter < weights_end; ++weights_iter, ++coverages_iter) {
+      if (ranges::all_of(*weights_iter,
+                         [](auto weight) { return weight == 0; })) {
+        *coverages_iter = 0;
+      }
+    }
+  }
 }
 
 const WindowsMergerWindows &WindowsMerger::get_windows() const noexcept {
@@ -129,6 +147,11 @@ WindowsMergerWindow WindowsMerger::merge() noexcept(false) {
 }
 
 void WindowsMerger::prepare_cache() {
+  window_length = 0;
+  for (auto &&window : std::as_const(windows)) {
+    window_length = std::max(window_length, window.size());
+  }
+
   cache.reshape(windows.bases_capacity(),
                 WindowsMergerWindows::resizer_type(windows.windows_size()));
 
@@ -228,6 +251,9 @@ auto WindowsMerger::get_best_distance_and_permutation_between(
 
   do {
     auto current_distance = std::numeric_limits<distance_type>::infinity();
+    // number of terms of the dispersion: one per original window with
+    // coverage at a shared base, and cluster (the same for every permutation)
+    std::size_t n_terms = 0;
 
     for (bases_size_type base_index = first_base,
                          base_a_index = first_base - cache_window_a_begin,
@@ -243,7 +269,10 @@ auto WindowsMerger::get_best_distance_and_permutation_between(
       const coverage_type cum_coverage =
           cache_base_a_coverage + cache_base_b_coverage;
 
-      if (cum_coverage == 0)
+      // a base filtered out of every window of one of the blocks is not
+      // compared: the two blocks do not both have weights there (as in the
+      // merge, where the other block's weights are taken)
+      if (cache_base_a_coverage == 0 or cache_base_b_coverage == 0)
         continue;
 
       const double base_a_normalizer =
@@ -278,11 +307,14 @@ auto WindowsMerger::get_best_distance_and_permutation_between(
               std::ranges::end(window_indices), 0.,
               [&](double acc, windows_size_type window_index) {
                 auto &&window = std::as_const(windows)[window_index];
+                // (a base filtered out of a window has no coverage there)
                 if (base_index < window.begin_index() or
-                    base_index >= window.end_index())
+                    base_index >= window.end_index() or
+                    window[base_index - window.begin_index()].coverage() == 0)
                   return acc;
                 else {
                   intersecting = true;
+                  ++n_terms;
                   double value =
                       acc +
                       std::abs(
@@ -319,6 +351,14 @@ auto WindowsMerger::get_best_distance_and_permutation_between(
       }
     }
 
+    // The dispersion is a mean, not a sum: a sum grows with the number of
+    // shared bases and of windows, so that, once the blocks held a few
+    // windows, joining two of them where they barely overlap was cheaper than
+    // any large overlap, and their clusters were matched on two or three
+    // bases.
+    if (n_terms > 0) {
+      current_distance /= static_cast<distance_type>(n_terms);
+    }
     if (current_distance < best_distance) {
       best_distance = current_distance;
       ranges::copy(permutation_begin, permutation_end,
@@ -326,11 +366,19 @@ auto WindowsMerger::get_best_distance_and_permutation_between(
     }
   } while (std::next_permutation(permutation_begin, permutation_end));
 
-  const double penalty =
-      static_cast<double>(
-          (first_base - std::min(cache_window_a_begin, cache_window_b_begin)) +
-          (std::max(cache_window_a_end, cache_window_b_end) - last_base)) *
-      non_overlap_penalty / 2.;
+  // Penalty for the bases of the two blocks that the other does not have, as
+  // a fraction of the window length: it keeps blocks that share few bases
+  // apart, but between pairs that differ by a few bases the dispersion
+  // decides (per base, 0.25 for every base, it decided the order of nearly
+  // every merge, and a window that differs from its neighbours joined them
+  // before they joined one another).
+  const auto not_shared = static_cast<double>(
+      (first_base - std::min(cache_window_a_begin, cache_window_b_begin)) +
+      (std::max(cache_window_a_end, cache_window_b_end) - last_base));
+  const double penalty = window_length > 0
+                             ? not_shared / static_cast<double>(window_length) *
+                                   non_overlap_penalty
+                             : 0.;
   best_distance += penalty;
 
   return best_result;
@@ -345,15 +393,20 @@ void WindowsMerger::update_high_coverage_cache(
   auto &&cache_window = std::as_const(cache)[cache_window_index];
   auto &&coverages = cache_window.coverages();
 
-  const auto coverages_size = coverages.size();
+  // (over the bases with coverage: a base filtered out of every window of
+  // the block has none, and the G/U bases of DMS data would otherwise make
+  // this a lower percentile)
+  temp_coverages.clear();
+  ranges::copy_if(coverages, std::back_inserter(temp_coverages),
+                  [](auto coverage) { return coverage != 0; });
+  const auto coverages_size =
+      static_cast<std::ptrdiff_t>(temp_coverages.size());
   if (coverages_size == 0) {
     cache_high_coverages[cache_window_index] = 0;
   } else {
-    temp_coverages.resize(coverages_size);
-    ranges::copy(coverages, ranges::begin(temp_coverages));
 
     auto percentile_90_index =
-        static_cast<std::ptrdiff_t>(coverages_size * 0.9);
+        static_cast<std::ptrdiff_t>(static_cast<double>(coverages_size) * 0.9);
     if (percentile_90_index == coverages_size)
       --percentile_90_index;
 
@@ -542,10 +595,15 @@ void WindowsMerger::merge_cached_windows_into_first(
   auto first_win_base_index = static_cast<bases_size_type>(
       second_cached_window.begin_index() - first_cached_window.begin_index());
   bases_size_type second_win_base_index = 0;
-  const auto intersection_size =
-      static_cast<bases_size_type>(std::min(first_cached_window_old_end_index,
-                                            second_cached_window.end_index()) -
-                                   second_cached_window.begin_index());
+  // (no shared base when the windows only touch, or when the fallback of
+  // find_best_cached_pair joins two blocks with bases between them: the
+  // bases between keep no weights)
+  const auto shared_end = std::min(first_cached_window_old_end_index,
+                                   second_cached_window.end_index());
+  const auto intersection_size = static_cast<bases_size_type>(
+      shared_end > second_cached_window.begin_index()
+          ? shared_end - second_cached_window.begin_index()
+          : 0);
   const auto clusters_size = cache.clusters_size();
 
   for (; second_win_base_index < intersection_size;

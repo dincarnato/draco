@@ -707,6 +707,56 @@ public:
     std::vector<std::optional<unsigned>> windows_max_clusters_constraints(
         n_windows, std::nullopt);
 
+    std::vector<std::vector<unsigned>> replicates_windows_reads_indices_vec(
+        n_windows * std::size(ringmaps_data));
+    auto replicates_windows_reads_indices =
+        [&](std::size_t replicate_index,
+            std::size_t window_index) -> std::vector<unsigned> & {
+      return replicates_windows_reads_indices_vec[replicate_index * n_windows +
+                                                  window_index];
+    };
+    auto replicates_windows_reads_indices_replicate =
+        [&](std::size_t replicate_index) {
+          return std::span(
+              std::ranges::next(
+                  std::ranges::begin(replicates_windows_reads_indices_vec),
+                  static_cast<std::ptrdiff_t>(replicate_index * n_windows)),
+              n_windows);
+        };
+
+    // The data of a window in every replicate (also sets its coverages and
+    // its reads)
+    auto const window_data = [&](std::size_t window_index) {
+      return std::views::zip(ringmaps_data, ptba_on_replicate_results,
+                             std::views::iota(0uz)) |
+             std::views::transform([&](auto &&tuple) {
+               auto &&[ringmap_data, ptba_on_replicate_result,
+                       replicate_index] = std::move(tuple);
+               auto &window = ptba_on_replicate_result.windows[window_index];
+               std::vector<unsigned> window_reads_indices;
+               auto window_ringmap_data = ringmap_data->get_new_range(
+                   window.start_base, window.start_base + window_size,
+                   &window_reads_indices);
+
+               assert(window_reads_indices.size() ==
+                      window_ringmap_data.data().rows_size());
+               assert(std::is_sorted(std::begin(window_reads_indices),
+                                     std::end(window_reads_indices)));
+               assert(std::unique(std::begin(window_reads_indices),
+                                  std::end(window_reads_indices)) ==
+                      std::end(window_reads_indices));
+               window.coverages = window_ringmap_data.getBaseCoverages();
+
+               assert(window_reads_indices.size() ==
+                      window_ringmap_data.data().rows_size());
+
+               replicates_windows_reads_indices(replicate_index, window_index) =
+                   std::move(window_reads_indices);
+
+               return window_ringmap_data;
+             }) |
+             std::views::as_rvalue | std::ranges::to<std::vector>();
+    };
     for (bool stop = false; not stop;) {
       stop = true;
       std::ranges::fill(transcript_result.windows, std::nullopt);
@@ -785,59 +835,12 @@ public:
              first_transcript.getId());
       };
 
-      std::vector<std::vector<unsigned>> replicates_windows_reads_indices_vec(
-          n_windows * std::size(ringmaps_data));
-      auto replicates_windows_reads_indices =
-          [&](std::size_t replicate_index,
-              std::size_t window_index) -> std::vector<unsigned> & {
-        return replicates_windows_reads_indices_vec[replicate_index *
-                                                        n_windows +
-                                                    window_index];
-      };
-      auto replicates_windows_reads_indices_replicate =
-          [&](std::size_t replicate_index) {
-            return std::span(
-                std::ranges::next(
-                    std::ranges::begin(replicates_windows_reads_indices_vec),
-                    static_cast<std::ptrdiff_t>(replicate_index * n_windows)),
-                n_windows);
-          };
-
       tbb::parallel_for(0uz, n_windows, [&](auto window_index) {
         assert(windows_n_clusters[window_index] <=
                std::numeric_limits<std::uint8_t>::max());
         auto n_clusters =
             static_cast<std::uint8_t>(windows_n_clusters[window_index]);
-        auto replicates_filtered_data =
-            std::views::zip(ringmaps_data, ptba_on_replicate_results,
-                            std::views::iota(0uz)) |
-            std::views::transform([&](auto &&tuple) {
-              auto &&[ringmap_data, ptba_on_replicate_result, replicate_index] =
-                  std::move(tuple);
-              auto &window = ptba_on_replicate_result.windows[window_index];
-              std::vector<unsigned> window_reads_indices;
-              auto window_ringmap_data = ringmap_data->get_new_range(
-                  window.start_base, window.start_base + window_size,
-                  &window_reads_indices);
-
-              assert(window_reads_indices.size() ==
-                     window_ringmap_data.data().rows_size());
-              assert(std::is_sorted(std::begin(window_reads_indices),
-                                    std::end(window_reads_indices)));
-              assert(std::unique(std::begin(window_reads_indices),
-                                 std::end(window_reads_indices)) ==
-                     std::end(window_reads_indices));
-              window.coverages = window_ringmap_data.getBaseCoverages();
-
-              assert(window_reads_indices.size() ==
-                     window_ringmap_data.data().rows_size());
-
-              replicates_windows_reads_indices(replicate_index, window_index) =
-                  std::move(window_reads_indices);
-
-              return window_ringmap_data;
-            }) |
-            std::views::as_rvalue | std::ranges::to<std::vector>();
+        auto replicates_filtered_data = window_data(window_index);
 
         RingmapData::filter_bases_on_replicates(replicates_filtered_data);
         for (auto &filtered_data : replicates_filtered_data) {

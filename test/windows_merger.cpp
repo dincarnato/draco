@@ -254,6 +254,241 @@ static void test_basic_prepare_distances() {
   }
 }
 
+// The dispersion part of the distance between two windows is a mean over its
+// terms (one per window, shared base and cluster), so two windows that differ
+// by the same amount at every base are as far apart whether they share many
+// bases or few; only the penalty for the bases they do not share differs.
+// It was a sum, which grew with the shared bases and with the windows of a
+// block, so that blocks were joined where they barely overlapped.
+static void test_distance_is_a_mean() {
+  using distance_type = typename WindowsMerger::distance_type;
+  constexpr unsigned window_size = 20;
+  auto make_window = [&](float first_weight) {
+    WeightedClusters weights(window_size, 2, false);
+    for (std::size_t base = 0; base < window_size; ++base) {
+      auto &&row = weights[base];
+      row[0] = first_weight;
+      row[1] = 1.f - first_weight;
+    }
+    return weights;
+  };
+  auto distance_with_shift = [&](unsigned shift) {
+    WindowsMerger merger(2);
+    merger.add_window(0, make_window(0.7f),
+                      std::vector<unsigned>(window_size, 100));
+    merger.add_window(shift, make_window(0.6f),
+                      std::vector<unsigned>(window_size, 100));
+    merger.wait_queue();
+    test::WindowsMerger::prepare_cache(merger);
+    test::WindowsMerger::prepare_indices(merger);
+    test::WindowsMerger::prepare_high_coverages(merger);
+    auto const [distance, permutation] =
+        test::WindowsMerger::get_best_distance_and_permutation_between(merger,
+                                                                       0, 1);
+    assert(permutation[0] == 0 and permutation[1] == 1);
+    // penalty: 0.5 per window length of the bases of either window that the
+    // other lacks
+    return distance - static_cast<distance_type>(2 * shift) / window_size * 0.5;
+  };
+
+  // weights as stored (rounded to 1/255): 179/255 and 153/255 for the first
+  // cluster, 77/255 and 102/255 for the second
+  double const first = 179. / 255., second = 153. / 255.;
+  double const other_first = 77. / 255., other_second = 102. / 255.;
+  double const expected =
+      (std::abs(first - (first + second) / 2) * 2 +
+       std::abs(other_first - (other_first + other_second) / 2) * 2) /
+      4;
+  for (unsigned shift : {1u, 5u, 15u, 19u}) {
+    assert(std::abs(distance_with_shift(shift) - expected) < 1e-9);
+  }
+}
+
+// The divisor of the mean counts the original windows of a block, not the
+// block: a block of two windows that cover a base brings two terms there.
+static void test_distance_mean_counts_the_windows_of_a_block() {
+  constexpr unsigned window_size = 20;
+  auto make_window = [&](float first_weight) {
+    WeightedClusters weights(window_size, 2, false);
+    for (std::size_t base = 0; base < window_size; ++base) {
+      auto &&row = weights[base];
+      row[0] = first_weight;
+      row[1] = 1.f - first_weight;
+    }
+    return weights;
+  };
+  WindowsMerger merger(2);
+  merger.add_window(0, make_window(0.7f),
+                    std::vector<unsigned>(window_size, 100));
+  merger.add_window(1, make_window(0.7f),
+                    std::vector<unsigned>(window_size, 100));
+  merger.add_window(10, make_window(0.6f),
+                    std::vector<unsigned>(window_size, 100));
+  merger.wait_queue();
+  test::WindowsMerger::prepare_cache(merger);
+  test::WindowsMerger::prepare_indices(merger);
+  test::WindowsMerger::prepare_high_coverages(merger);
+  test::WindowsMerger::prepare_distances(merger);
+  // the two identical windows into one block (bases 0-20, coverage 200 on
+  // the 19 bases they share, 100 at its ends)
+  test::WindowsMerger::merge_cached_windows_into_first(merger, 0, 1);
+  auto const &cache = test::WindowsMerger::cache(std::as_const(merger));
+  std::size_t block = 0, single = 0;
+  for (std::size_t index = 0; index < cache.windows_size(); ++index) {
+    if (cache[index].empty()) {
+      continue;
+    }
+    (cache[index].begin_index() == 0 ? block : single) = index;
+  }
+  auto const distance =
+      test::WindowsMerger::get_best_distance_and_permutation_between(
+          merger, block, single)
+          .first;
+
+  // expected: the shared bases 10-20 of the block (0-20) and of the window
+  // (10-29); the block has two windows on 10-19 and one on 20
+  double const a[2] = {179. / 255., 77. / 255.},
+               b[2] = {153. / 255., 102. / 255.};
+  double const block_high = 200.; // 90th percentile of the block coverages
+  double sum = 0;
+  std::size_t terms = 0;
+  for (unsigned base = 10; base < 21; ++base) {
+    double const block_coverage = base < 20 ? 200. : 100.;
+    unsigned const block_windows = base < 20 ? 2u : 1u;
+    double const na = block_coverage / (block_coverage + 100.);
+    double const nb = 100. / (block_coverage + 100.);
+    for (unsigned cluster = 0; cluster < 2; ++cluster) {
+      double const mean = a[cluster] * na + b[cluster] * nb;
+      sum += block_windows * std::abs(a[cluster] - mean) *
+             (block_coverage / block_high);
+      sum += std::abs(b[cluster] - mean);
+      terms += block_windows + 1;
+    }
+  }
+  double const penalty = (10. + (30. - 21.)) / window_size * 0.5;
+  assert(std::abs(distance - (sum / static_cast<double>(terms) + penalty)) <
+         1e-9);
+  // counting the block once per base would give another value
+  assert(std::abs(distance - (sum / (11. * 2. * 2.) + penalty)) > 1e-4);
+}
+
+// A base filtered out of a window (no weights) takes no part in the merge:
+// the merged weights there are those of the other windows, not their mean
+// with zeros.
+static void test_filtered_base_does_not_dilute() {
+  constexpr unsigned window_size = 10;
+  WeightedClusters first(window_size, 2, false), second(window_size, 2, false);
+  for (std::size_t base = 0; base < window_size; ++base) {
+    first[base][0] = 0.8f;
+    first[base][1] = 0.2f;
+    second[base][0] = 0.8f;
+    second[base][1] = 0.2f;
+  }
+  // base 6 of the transcript: filtered out of the second window (start 2)
+  second[4][0] = 0.f;
+  second[4][1] = 0.f;
+  WindowsMerger merger(2);
+  merger.add_window(0, std::move(first),
+                    std::vector<unsigned>(window_size, 50));
+  merger.add_window(2, std::move(second),
+                    std::vector<unsigned>(window_size, 50));
+  auto const merged = merger.merge();
+  assert(merged.begin_index() == 0 and merged.end_index() == 12);
+  for (unsigned base = 0; base < 12; ++base) {
+    assert(merged[base].weight(0) == TinyFraction(0.8f));
+    assert(merged[base].weight(1) == TinyFraction(0.2f));
+  }
+}
+
+// In the distance too, a base filtered out of a window is not compared: the
+// two windows do not both have weights there.
+static void test_filtered_base_in_the_distance() {
+  constexpr unsigned window_size = 20, shift = 5;
+  auto make_window = [&](float first_weight) {
+    WeightedClusters weights(window_size, 2, false);
+    for (std::size_t base = 0; base < window_size; ++base) {
+      weights[base][0] = first_weight;
+      weights[base][1] = 1.f - first_weight;
+    }
+    return weights;
+  };
+  auto second = make_window(0.6f);
+  // transcript base 10, shared by the two windows
+  second[10 - shift][0] = 0.f;
+  second[10 - shift][1] = 0.f;
+  WindowsMerger merger(2);
+  merger.add_window(0, make_window(0.7f),
+                    std::vector<unsigned>(window_size, 100));
+  merger.add_window(shift, std::move(second),
+                    std::vector<unsigned>(window_size, 100));
+  merger.wait_queue();
+  test::WindowsMerger::prepare_cache(merger);
+  test::WindowsMerger::prepare_indices(merger);
+  test::WindowsMerger::prepare_high_coverages(merger);
+  auto const distance =
+      test::WindowsMerger::get_best_distance_and_permutation_between(merger, 0,
+                                                                     1)
+          .first;
+  // 15 shared bases: 14 compared, with four terms summing to 0.2 (see
+  // test_distance_is_a_mean); the filtered one not compared
+  constexpr double shared = window_size - shift;
+  double const penalty = 2. * shift / window_size * 0.5;
+  double const expected = 0.2 * (shared - 1.) / (4. * (shared - 1.));
+  assert(std::abs(distance - penalty - expected) < 1e-9);
+  // with the two zero terms of the first window counted at that base, the
+  // pair would look closer
+  assert(std::abs(distance - penalty -
+                  0.2 * (shared - 1.) / (4. * (shared - 1.) + 2.)) > 1e-4);
+}
+
+// The order of the merges: windows that agree are merged first, a window
+// that differs from its neighbours last, against their consensus. Five
+// 100-base windows one base apart, the middle one with other weights: 1-2
+// and 4-5, then 1-2 with 4-5, then 3 (with 0.25 for every base not shared,
+// 3 joined 1-2 before 1-2 joined 4-5).
+static void test_outlying_window_is_merged_last() {
+  constexpr unsigned window_size = 100;
+  auto make_window = [&](float first_weight) {
+    WeightedClusters weights(window_size, 2, false);
+    for (std::size_t base = 0; base < window_size; ++base) {
+      weights[base][0] = first_weight;
+      weights[base][1] = 1.f - first_weight;
+    }
+    return weights;
+  };
+  WindowsMerger merger(2);
+  for (unsigned start = 0; start < 5; ++start) {
+    merger.add_window(start, make_window(start == 2 ? 0.6f : 0.8f),
+                      std::vector<unsigned>(window_size, 100));
+  }
+  merger.wait_queue();
+  test::WindowsMerger::prepare_cache(merger);
+  test::WindowsMerger::prepare_indices(merger);
+  test::WindowsMerger::prepare_high_coverages(merger);
+  test::WindowsMerger::prepare_distances(merger);
+
+  // first base of the two blocks of every merge
+  std::vector<std::array<unsigned, 2>> merges;
+  for (;;) {
+    auto const pair = test::WindowsMerger::find_best_cached_pair(merger);
+    if (pair[1] == std::numeric_limits<std::size_t>::max()) {
+      break;
+    }
+    auto const &cache = test::WindowsMerger::cache(std::as_const(merger));
+    merges.push_back({static_cast<unsigned>(cache[pair[0]].begin_index()),
+                      static_cast<unsigned>(cache[pair[1]].begin_index())});
+    test::WindowsMerger::merge_cached_windows_into_first(merger, pair[0],
+                                                         pair[1]);
+  }
+  assert(merges.size() == 4);
+  // 1-2 and 4-5 (in either order: they are equally close)
+  assert(
+      (merges[0] == std::array{0u, 1u} and merges[1] == std::array{3u, 4u}) or
+      (merges[0] == std::array{3u, 4u} and merges[1] == std::array{0u, 1u}));
+  assert((merges[2] == std::array{0u, 3u}));
+  assert((merges[3] == std::array{0u, 2u}));
+}
+
 bool operator==(
     typename WindowsMergerWindows::const_window_accessor merger_window,
     Window const &window) noexcept {
@@ -534,5 +769,10 @@ int main(int argc, char *argv[]) {
   test_prepare_cache();
   test_prepare_indices();
   test_basic_prepare_distances();
+  test_distance_is_a_mean();
+  test_distance_mean_counts_the_windows_of_a_block();
+  test_filtered_base_does_not_dilute();
+  test_filtered_base_in_the_distance();
+  test_outlying_window_is_merged_last();
   test_from_serialized_data(argv[1]);
 }

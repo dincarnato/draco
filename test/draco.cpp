@@ -1596,9 +1596,51 @@ static void test_transcript_json_does_not_depend_on_the_stream_state() {
   assert(first.contains("\"heterogeneity\":0.654,"));
 }
 
+static std::vector<unsigned>
+runs(std::initializer_list<std::pair<unsigned, unsigned>> counts_and_sizes) {
+  std::vector<unsigned> out;
+  for (auto [n_clusters, size] : counts_and_sizes) {
+    out.insert(out.end(), size, n_clusters);
+  }
+  return out;
+}
+
+static void test_get_supported_windows_n_clusters() {
+  auto const supported = [](std::vector<unsigned> const &counts,
+                            unsigned max_ignore_windows) {
+    test::Args args;
+    args.max_collapsing_windows() = max_ignore_windows;
+    std::vector<PreCollapsingClusters> pre_collapsing;
+    for (auto n_clusters : counts) {
+      pre_collapsing.push_back(PreCollapsingClusters{n_clusters, 0.f, 1.f});
+    }
+    return get_supported_windows_n_clusters(pre_collapsing, args);
+  };
+  // --maxIgnoreWins 0: the numbers of the windows
+  assert(supported(runs({{1, 5}, {2, 1}, {1, 5}}), 0) ==
+         runs({{1, 5}, {2, 1}, {1, 5}}));
+  // a number needs --maxIgnoreWins + 1 consecutive windows; a window without
+  // enough of them keeps the highest number that has them
+  assert(supported(runs({{1, 5}, {2, 1}, {1, 5}}), 1) == runs({{1, 11}}));
+  assert(supported(runs({{1, 5}, {2, 2}, {1, 5}}), 1) ==
+         runs({{1, 5}, {2, 2}, {1, 5}}));
+  assert(supported(runs({{1, 5}, {2, 2}, {1, 5}}), 2) == runs({{1, 12}}));
+  assert(supported(runs({{1, 3}, {3, 1}, {2, 2}, {1, 3}}), 2) ==
+         runs({{1, 3}, {2, 3}, {1, 3}}));
+  // also at the ends and with few windows around (unlike the regions, which
+  // need --minExtWins windows around to ignore a run)
+  assert(supported(runs({{2, 1}, {1, 3}}), 1) == runs({{1, 4}}));
+  // windows that could not be analysed interrupt the runs
+  assert(supported(runs({{0, 4}, {1, 1}, {0, 4}}), 1) == runs({{0, 9}}));
+  assert(supported({1u, 0u, 2u, 0u, 1u, 1u, 0u}, 1) ==
+         std::vector<unsigned>({0u, 0u, 0u, 0u, 1u, 1u, 0u}));
+  assert(supported({}, 3).empty());
+}
+
 int main() {
   test_analysis_writes_every_transcript_in_order();
   test_transcript_json_does_not_depend_on_the_stream_state();
+  test_get_supported_windows_n_clusters();
   logger::instance.set_level(logger::Level::error);
 
   test_merge_windows_and_add_window_results_not_merging();

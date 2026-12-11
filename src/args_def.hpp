@@ -116,7 +116,7 @@ static constexpr auto opts = args::Opts(
             .parameter_name("eigengapAbsThresh")
             .description("Minimum absolute difference between the eigengap and "
                          "its null model")
-            .DEFAULT_VALUE(0.03),
+            .DEFAULT_VALUE(0.02),
         ARG(double, alpha_value)
             .parameter_name("alpha")
             .description("Below this p-value, the null hypothesis is rejected "
@@ -259,5 +259,5 @@ static constexpr auto opts = args::Opts(
                 "comprised between 0 and 1, and it is interpreted as a "
                 "fraction "
                 "of the window size")
-            .DEFAULT_VALUE(1.f)));
+            .DEFAULT_VALUE(0.2f)));
 } // namespace args

@@ -1644,6 +1644,19 @@ runs(std::initializer_list<std::pair<unsigned, unsigned>> counts_and_sizes) {
   return out;
 }
 
+static void test_worse_window_length() {
+  // the score first
+  assert(worse_window_length({1.5, 2.0, 250, 2}, {1.6, 1.0, 90, 1}));
+  // on a tie, the score of the single windows
+  assert(worse_window_length({1.5, 1.2, 250, 2}, {1.5, 1.3, 90, 1}));
+  // then the longest length
+  assert(worse_window_length({1.5, 1.3, 90, 1}, {1.5, 1.3, 100, 1}));
+  assert(not worse_window_length({1.5, 1.3, 100, 1}, {1.5, 1.3, 90, 1}));
+  // then the largest offset
+  assert(worse_window_length({1.5, 1.3, 100, 1}, {1.5, 1.3, 100, 2}));
+  assert(not worse_window_length({1.5, 1.3, 100, 2}, {1.5, 1.3, 100, 2}));
+}
+
 static void test_get_supported_windows_n_clusters() {
   auto const supported = [](std::vector<unsigned> const &counts,
                             unsigned max_ignore_windows) {
@@ -1681,6 +1694,7 @@ int main() {
   test_transcript_json_does_not_depend_on_the_stream_state();
   test_get_windows_max_clusters_mean();
   test_get_supported_windows_n_clusters();
+  test_worse_window_length();
   logger::instance.set_level(logger::Level::error);
 
   test_merge_windows_and_add_window_results_not_merging();

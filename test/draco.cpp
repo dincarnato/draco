@@ -18,6 +18,7 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -1596,6 +1597,44 @@ static void test_transcript_json_does_not_depend_on_the_stream_state() {
   assert(first.contains("\"heterogeneity\":0.654,"));
 }
 
+static double windows_score(PtbaOnReplicate const &replicate,
+                            std::vector<unsigned> const &n_clusters) {
+  std::vector<std::uint16_t> clusters_buf;
+  return get_windows_max_clusters_mean(replicate, n_clusters, clusters_buf);
+}
+
+static void test_get_windows_max_clusters_mean() {
+  // one window
+  assert(std::abs(windows_score(make_replicate(0u, 3), {4u}) - 4.) < 1e-6);
+  // a start base other than zero does not add bases
+  assert(std::abs(windows_score(make_replicate(10u, 3), {7u}) - 7.) < 1e-6);
+  {
+    std::vector<std::uint16_t> clusters_buf;
+    get_windows_max_clusters_mean(make_replicate(10u, 4),
+                                  std::vector<unsigned>{1u}, clusters_buf);
+    assert(clusters_buf.size() == 4);
+  }
+  // no clusters anywhere
+  assert(windows_score(make_replicate(0u, 3), {0u}) == 0.);
+  // two windows with a gap: the bases between them count as zero
+  assert(std::abs(windows_score(make_replicate({0u, 5u}, 2), {4u, 8u}) -
+                  (2 * 4 + 2 * 8) / 7.) < 1e-6);
+  // overlapping windows: the shared base takes the highest number
+  assert(std::abs(windows_score(make_replicate({0u, 2u}, 3), {4u, 6u}) -
+                  (2 * 4 + 3 * 6) / 5.) < 1e-6);
+  // windows of 4 bases sliding by one with 2, 1, 3, 4 conformations: the
+  // bases take 2, 2, 3, 4, 4, 4, 4
+  assert(std::abs(windows_score(make_replicate({0u, 1u, 2u, 3u}, 4),
+                                {2u, 1u, 3u, 4u}) -
+                  (2 + 2 + 3 + 4 + 4 + 4 + 4) / 7.) < 1e-6);
+  // a window without clusters does not lower the bases it shares
+  assert(std::abs(windows_score(make_replicate({0u, 1u, 2u}, 4), {1u, 0u, 1u}) -
+                  1.) < 1e-6);
+  // ... and leaves at zero the bases that only it covers
+  assert(std::abs(windows_score(make_replicate({0u, 4u, 8u}, 4), {1u, 0u, 1u}) -
+                  8. / 12.) < 1e-6);
+}
+
 static std::vector<unsigned>
 runs(std::initializer_list<std::pair<unsigned, unsigned>> counts_and_sizes) {
   std::vector<unsigned> out;
@@ -1640,6 +1679,7 @@ static void test_get_supported_windows_n_clusters() {
 int main() {
   test_analysis_writes_every_transcript_in_order();
   test_transcript_json_does_not_depend_on_the_stream_state();
+  test_get_windows_max_clusters_mean();
   test_get_supported_windows_n_clusters();
   logger::instance.set_level(logger::Level::error);
 

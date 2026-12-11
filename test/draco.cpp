@@ -36,8 +36,14 @@
 #include <utility>
 #include <vector>
 
-void test_merge_windows_and_add_window_results_not_merging() {
-  Args args;
+// Windows of 20 bases every 2 bases, with 1, 2, 1, 2 clusters: the regions
+// they give with --minWindowsOverlap `min_windows_overlap`.
+static auto
+merge_alternating_windows(std::optional<float> min_windows_overlap) {
+  test::Args args;
+  if (min_windows_overlap.has_value()) {
+    args.min_windows_overlap() = *min_windows_overlap;
+  }
   constexpr std::size_t SEQUENCE_SIZE = 40uz;
   constexpr std::size_t WINDOW_SIZE = 20uz;
   std::vector<Window> windows{
@@ -78,12 +84,18 @@ void test_merge_windows_and_add_window_results_not_merging() {
                                        WINDOW_SIZE, 0, args);
 
   assert(transcript_results.windows[0].has_value());
-  assert(std::size(*transcript_results.windows[0]) == WINDOWS);
+  return *transcript_results.windows[0];
+}
+
+// With --minWinOverlap 1 the windows with the same number of clusters that
+// are separated by windows with a different number are never merged.
+void test_merge_windows_and_add_window_results_not_merging() {
+  auto const regions = merge_alternating_windows(1.f);
+  assert(std::size(regions) == 4);
   assert(std::ranges::equal(
-      *transcript_results.windows[0] |
-          std::views::transform([](auto const &window) {
-            return window.weighted_clusters.getClustersSize();
-          }),
+      regions | std::views::transform([](auto const &window) {
+        return window.weighted_clusters.getClustersSize();
+      }),
       std::array{1, 2, 1, 2}));
 }
 

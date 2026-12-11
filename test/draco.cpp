@@ -19,6 +19,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <initializer_list>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -26,7 +29,10 @@
 #include <span>
 #include <sstream>
 #include <stdexcept>
+#include <string>
 #include <string_view>
+#include <unistd.h>
+#include <utility>
 #include <vector>
 
 void test_merge_windows_and_add_window_results_not_merging() {
@@ -1518,6 +1524,42 @@ test_get_pre_collapsing_clusters_mean_one_replicate_overlapping_windows() {
                       static_cast<double>(2u + window_size)) < 1e-6);
 }
 
+// Weights of a region from those of its windows: the windows in order, the
+// clusters of each matched to the mean of the previous ones, the mean over
+// the windows where a base has weights.
+static void test_analysis_writes_every_transcript_in_order() {
+  auto const path =
+      std::filesystem::temp_directory_path() /
+      ("draco_test_analysis_" + std::to_string(::getpid()) + ".json");
+  constexpr unsigned n_transcripts = 12;
+  for (unsigned round = 0; round < 100; ++round) {
+    test::Args args;
+    args.output_filename() = path.string();
+    {
+      results::Analysis analysis(args);
+      for (unsigned index = 0; index < n_transcripts; ++index) {
+        results::Transcript transcript(1);
+        transcript.name = "transcript_" + std::to_string(index) + "_";
+        transcript.sequence = "ACGU";
+        transcript.reads = {index};
+        analysis.addTranscript(std::move(transcript));
+      }
+    }
+    std::ifstream stream(path);
+    std::string const json{std::istreambuf_iterator<char>(stream),
+                           std::istreambuf_iterator<char>()};
+    std::size_t position = 0;
+    for (unsigned index = 0; index < n_transcripts; ++index) {
+      auto const found = json.find(
+          "\"id\":\"transcript_" + std::to_string(index) + "_\"", position);
+      assert(found != std::string::npos);
+      position = found + 1;
+    }
+    assert(json.ends_with("]}"));
+  }
+  std::filesystem::remove(path);
+}
+
 // A transcript is written with the same text whatever was written to the
 // stream before it (the precision set for the windows used to stay on the
 // stream, and the `fixed` flag could not be cleared).
@@ -1555,6 +1597,7 @@ static void test_transcript_json_does_not_depend_on_the_stream_state() {
 }
 
 int main() {
+  test_analysis_writes_every_transcript_in_order();
   test_transcript_json_does_not_depend_on_the_stream_state();
   logger::instance.set_level(logger::Level::error);
 
